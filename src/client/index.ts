@@ -21,7 +21,9 @@ import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-model-selection/client'
-import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
+// Type-only: the `useMobile` standard prop merge.
+import type {} from '@deepseek-ai/dsh-client-ui-responsive/client'
+import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import { useState, useEffect, useCallback, useRef, useMemo, createElement as h, Fragment, type ChangeEvent, type HTMLAttributes, type PointerEvent, type ReactElement } from 'react'
 import {
@@ -32,9 +34,9 @@ import {
   Switch,
   IconChevronDownOutlineMedium,
   IconChevronUpOutlineMedium,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { CodeBuddyModelSelect, MODEL_SELECT_CSS } from './model-select.js'
-import type { ModelSelectT } from './model-select.js'
+import { MODEL_SEAT_SLOT_OPTIONS, modelSelectable } from './model-seat.js'
 import { bindCodeBuddyRpc } from './bind.js'
 import type { CodeBuddyRpc } from './bind.js'
 import { LABEL_SLOT } from './label-outlet.js'
@@ -1395,7 +1397,7 @@ export function apply(ctx: Context): void {
   // `conversation.input.model` at a lower priority value. Selection state stays
   // shared: the injected face resolves the SAME per-session ModelDirectory the
   // official seat and the /model popup read, so picking here updates both.
-  ctx.inject(['slots', 'modelDirectories', 'sessions', 'remote', 'remote.session'], (scope) => {
+  ctx.inject(['slots', 'modelDirectories', 'sessions', 'remote', 'remote.session', 'uiResponsive'], (scope) => {
     const models = scope.modelDirectories
     const sessions = scope.sessions
     const enrichedRpc = {
@@ -1404,9 +1406,6 @@ export function apply(ctx: Context): void {
         return result.ok && result.value.loggedIn ? result.value.models : undefined
       },
     }
-    // Copy comes from the official `model` namespace, keeping the shell's own
-    // wording (and any future key changes) for free.
-    const modelT: ModelSelectT = ctx.locale.bind('model')
     // The official seat owns the `conversation.input.model.label` declaration;
     // a shadowing seat may not declare the same child (the slot core rejects a
     // duplicate). The declaration survives shadowing, so read its winning
@@ -1428,15 +1427,10 @@ export function apply(ctx: Context): void {
       },
     }
     scope.slots.inject('conversation.input.model', () => scope.slots.register({
-      name: 'conversation.input.model',
-      // Shadowing requires a lower priority than the shipped default 0.
-      priority: -1,
+      ...MODEL_SEAT_SLOT_OPTIONS,
       inject: (sessionId) => {
         const directory = models.directoryFor(sessionId)
-        // Matches the official seat's `modelSelectable`: an ordinary Session
-        // and a continuable subagent both offer selection.
-        const address = sessions.subagentAddress(sessionId)
-        const available = address === undefined || address.mode === 'continuable'
+        const available = modelSelectable(sessions.subagentAddress(sessionId))
         return {
           available,
           directory: directory.store,
@@ -1447,11 +1441,10 @@ export function apply(ctx: Context): void {
             directory.select(selection),
         }
       },
-    }, (props: Omit<Parameters<typeof CodeBuddyModelSelect>[0], 'rpc' | 't' | 'prefs' | 'labelSlot'>) =>
+    }, (props: Omit<Parameters<typeof CodeBuddyModelSelect>[0], 'rpc' | 'prefs' | 'labelSlot'>) =>
       CodeBuddyModelSelect({
         ...props,
         rpc: enrichedRpc,
-        t: modelT,
         // Same store as the settings page, so edits land live.
         prefs,
         labelSlot,

@@ -62,11 +62,11 @@ export default defineConfig({
   resolve: {
     alias: [
       {
-        find: /^@deepseek-ai\/dsh-client-ui-slots$/u,
+        find: /^@deepseek-ai\/dsh-client-ui-slots(\/client)?$/u,
         replacement: clientSourceEntry('@deepseek-ai/dsh-client-ui-slots'),
       },
       {
-        find: /^@deepseek-ai\/dsh-client-ui-primitives$/u,
+        find: /^@deepseek-ai\/dsh-client-ui-primitives(\/client)?$/u,
         replacement: clientSourceEntry('@deepseek-ai/dsh-client-ui-primitives'),
       },
     ],

@@ -52,6 +52,7 @@
         "@deepseek-ai/dsh-client-locale",
         "@deepseek-ai/dsh-client-ui-conversation",
         "@deepseek-ai/dsh-client-ui-model-selection",
+        "@deepseek-ai/dsh-client-ui-responsive",
         "@deepseek-ai/dsh-client-ui-settings"
       ]
     }
@@ -95,6 +96,7 @@
     "@deepseek-ai/dsh-client-ui-model-selection": "0.2.3-alpha.3",
     "@deepseek-ai/dsh-client-ui-primitives": "0.2.3-alpha.3",
     "@deepseek-ai/dsh-client-ui-renderer": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-client-ui-responsive": "0.2.3-alpha.3",
     "@deepseek-ai/dsh-client-ui-session": "0.2.3-alpha.3",
     "@deepseek-ai/dsh-client-ui-settings": "0.2.3-alpha.3",
     "@deepseek-ai/dsh-client-ui-sidebar": "0.2.3-alpha.3",

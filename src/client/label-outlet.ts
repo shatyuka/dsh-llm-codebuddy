@@ -41,7 +41,7 @@
 
 import type { ComponentType, ReactElement, ReactNode } from 'react'
 import { Component, createElement as h, useReducer, useSyncExternalStore } from 'react'
-import type { StoredEntry, Translate } from '@deepseek-ai/dsh-client-ui-slots'
+import type { StoredEntry, Translate } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ModelLabelOwner } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 
 /** The single cell this module renders; also the anchor's `data-slot` value. */
