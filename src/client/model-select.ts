@@ -24,12 +24,12 @@ import {
   MenuGroup,
   MenuSurface,
   observeStickyMenuGroups,
-  rankByName,
   StateDot,
   Tag,
   Toast,
   Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives'
+import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
 import type { ModelLabelOwner, ModelSelectInjected } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type { Translate, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
 import { CODEBUDDY_PROVIDER } from '../constants.js'
@@ -322,9 +322,20 @@ export function CodeBuddyModelSelect({
     [displayGroups],
   )
   const showSearch = visibleCount > 4
-  const filteredGroups = useMemo(() => displayGroups
-    .map((group) => ({ ...group, models: rankByName(group.models, showSearch ? query.trim() : '') }))
-    .filter((group) => group.models.length > 0), [displayGroups, query, showSearch])
+  // One index per group, so a keystroke never re-reads the catalog.
+  const groupIndexes = useMemo(
+    () => displayGroups.map((group) => ({
+      group,
+      index: new TextSearchIndex(group.models, (model) => ({
+        fuzzy: [model.name, model.id],
+        substring: [model.description],
+      })),
+    })),
+    [displayGroups],
+  )
+  const filteredGroups = useMemo(() => groupIndexes
+    .map(({ group, index }) => ({ ...group, models: index.search(showSearch ? query.trim() : '') }))
+    .filter((group) => group.models.length > 0), [groupIndexes, query, showSearch])
   const visibleModels = useMemo(
     () => filteredGroups.flatMap((group) => group.models.map((model) => ({ provider: group.id, model: model.id }))),
     [filteredGroups],

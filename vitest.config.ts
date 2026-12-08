@@ -1,5 +1,23 @@
+import { existsSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { dirname, resolve } from 'node:path'
 import ts from 'typescript'
 import { defineConfig } from 'vitest/config'
+
+const require = createRequire(import.meta.url)
+
+/**
+ * Resolve a Client package's source entry, which holds the values its package
+ * root no longer exports: from 0.2.3-alpha.3 the root is an empty Host entry
+ * and the exports live under `src/client`.
+ * @param name - the package to resolve.
+ * @returns the absolute source entry path.
+ */
+function clientSourceEntry(name: string): string {
+  const dir = dirname(require.resolve(`${name}/package.json`))
+  const moved = resolve(dir, 'src/client/index.ts')
+  return existsSync(moved) ? moved : resolve(dir, 'src/index.ts')
+}
 
 /**
  * Oxc passes `@Remote` through unchanged and Node's ESM loader then rejects it,
@@ -41,6 +59,18 @@ function standardDecoratorPlugin() {
  */
 export default defineConfig({
   plugins: [standardDecoratorPlugin()],
+  resolve: {
+    alias: [
+      {
+        find: /^@deepseek-ai\/dsh-client-ui-slots$/u,
+        replacement: clientSourceEntry('@deepseek-ai/dsh-client-ui-slots'),
+      },
+      {
+        find: /^@deepseek-ai\/dsh-client-ui-primitives$/u,
+        replacement: clientSourceEntry('@deepseek-ai/dsh-client-ui-primitives'),
+      },
+    ],
+  },
   test: {
     include: ['test/**/*.spec.ts'],
     environment: 'node',

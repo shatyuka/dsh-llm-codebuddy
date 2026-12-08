@@ -54,12 +54,16 @@ export const DEFAULT_IMAGE_REQUEST_LIMITS: ImageRequestLimits = { maxImages: 20,
 /** Total-pixel budget for one request image; the catalog discloses no figure. */
 const REQUEST_IMAGE_MAX_PIXELS = 640_000
 
-/** Encoded-byte target for one request image before base64 expansion. */
+/** Encoded-byte limit for one request image before base64 expansion. */
 const REQUEST_IMAGE_MAX_BYTES = 1024 * 1024
 
 /** Deterministic request target for one source image; never enlarged. */
 export function requestImageTarget(ref: ImageAttachmentRef): ImageRequestTarget {
-  return { ...requestImageDimensions(ref.width, ref.height, REQUEST_IMAGE_MAX_PIXELS), maxBytes: REQUEST_IMAGE_MAX_BYTES }
+  return {
+    ...requestImageDimensions(ref.width, ref.height, REQUEST_IMAGE_MAX_PIXELS),
+    maxImageBytes: REQUEST_IMAGE_MAX_BYTES,
+    imageTargetBytes: REQUEST_IMAGE_MAX_BYTES,
+  }
 }
 
 /** Join the text blocks of one message. */

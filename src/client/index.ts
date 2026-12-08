@@ -1265,10 +1265,7 @@ type Translate = TranslateNS<typeof NS>
 
 /**
  * Module-level service declarations. Beyond this plugin's own seats, the
- * model-selector shadow declares the ModelDirectoryResolver's dependency
- * closure: the service forwards method calls with the CALLER's context as
- * receiver, so `directoryFor` reads `sessions` / `remote` / `remote.session`
- * through this inject declaration.
+ * model-selector shadow names the services it reads from its own scope.
  */
 export const inject = [
   'slots',
@@ -1436,10 +1433,14 @@ export function apply(ctx: Context): void {
       priority: -1,
       inject: (sessionId) => {
         const directory = models.directoryFor(sessionId)
+        // Matches the official seat's `modelSelectable`: an ordinary Session
+        // and a continuable subagent both offer selection.
+        const address = sessions.subagentAddress(sessionId)
+        const available = address === undefined || address.mode === 'continuable'
         return {
-          available: sessions.subagentAddress(sessionId) === undefined,
+          available,
           directory: directory.store,
-          load: () => { directory.load().catch(() => {}) },
+          load: () => { if (available) directory.load().catch(() => {}) },
           // Localizes a catalog badge the same way the official seat does.
           resolveText: text => locale.resolveText(text),
           select: (selection: { provider: string, model: string, reasoningEffort?: string }) =>
