@@ -5,7 +5,8 @@ import type { ModelLabelOwner } from '@deepseek-ai/dsh-client-ui-model-selection
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createElement as h } from 'react'
 import {
-  LABEL_SLOT, ModelLabelOutlet, labelPropsOf, pickLabel, revisionSeat,
+  LABEL_SLOT, ModelLabelOutlet, ModelOptionsOutlet, OPTIONS_SLOT,
+  labelPropsOf, pickLabel, revisionSeat,
 } from '../../src/client/label-outlet.js'
 import type { LabelSlotFace } from '../../src/client/label-outlet.js'
 
@@ -31,7 +32,7 @@ function faceOf(ledger: readonly StoredEntry[], revision = 0): LabelSlotFace {
     slots: {
       subscribe: () => () => {},
       version: () => 0,
-      winner: () => ledger[0],
+      winners: () => ledger,
       survivors: () => ledger,
     },
     locale: { subscribe: () => () => {}, revision: () => revision, bind },
@@ -161,10 +162,10 @@ describe('ModelLabelOutlet', () => {
 
     const face: LabelSlotFace = {
       slots: {
-        subscribe: (listener) => core.subscribe(LABEL_SLOT, listener),
-        version: () => core.getVersion(LABEL_SLOT),
-        winner: () => core.entriesOfSlot(LABEL_SLOT)[0],
-        survivors: () => core.entries(LABEL_SLOT),
+        subscribe: (key, listener) => core.subscribe(key, listener),
+        version: (key) => core.getVersion(key),
+        winners: (key) => core.entriesOfSlot(key),
+        survivors: (key) => core.entries(key),
       },
       locale: { subscribe: () => () => {}, revision: () => 0, bind: translate },
     }
@@ -175,6 +176,73 @@ describe('ModelLabelOutlet', () => {
     expect(html).toContain(`data-slot="${LABEL_SLOT}"`)
     expect(html).toContain('<em>badge</em>')
     expect(html).not.toContain('CB Flash')
+  })
+})
+
+describe('ModelOptionsOutlet', () => {
+  it('anchors each contributor at the official slot seam', () => {
+    const row = () => h('em', null, 'team')
+    const html = renderToStaticMarkup(h(ModelOptionsOutlet, {
+      face: faceOf([entry({ component: row, options: { id: 'agent-team' } })]),
+      owner: {},
+      standard: {},
+    }))
+
+    expect(html).toContain(`data-slot="${OPTIONS_SLOT}"`)
+    expect(html).toContain('display:contents')
+    expect(html).toContain('<em>team</em>')
+  })
+
+  it('renders every option cell, in explicit order', () => {
+    const second = entry({ options: { id: 'b', order: 5 }, component: () => h('em', null, 'b') })
+    const first = entry({ options: { id: 'a', order: 1 }, component: () => h('em', null, 'a') })
+    const html = renderToStaticMarkup(h(ModelOptionsOutlet, {
+      face: faceOf([second, first]),
+      owner: {},
+      standard: {},
+    }))
+
+    expect(html.indexOf('<em>a</em>')).toBeLessThan(html.indexOf('<em>b</em>'))
+  })
+
+  it('runs the entry inject face with the session id, as the official outlet does', () => {
+    const seen: unknown[] = []
+    const row = (props: Record<string, unknown>) => h('em', null, String(props['selectTeamMode']))
+    const html = renderToStaticMarkup(h(ModelOptionsOutlet, {
+      face: faceOf([entry({
+        options: { id: 'agent-team' },
+        component: row as never,
+        inject: ((sessionId: string) => {
+          seen.push(sessionId)
+          return { selectTeamMode: 'injected' }
+        }) as never,
+      })]),
+      owner: { locked: false },
+      standard: { sessionId: 's1' },
+    }))
+
+    expect(seen).toEqual(['s1'])
+    expect(html).toContain('injected')
+  })
+
+  it('passes the owner share a contributor needs', () => {
+    const row = ({ dismiss }: { dismiss?: unknown }) =>
+      h('em', null, typeof dismiss === 'function' ? 'has-dismiss' : 'missing')
+    const html = renderToStaticMarkup(h(ModelOptionsOutlet, {
+      face: faceOf([entry({ options: { id: 'agent-team' }, component: row as never })]),
+      owner: { locked: false, dismiss: () => {}, reportFailure: () => {} },
+      standard: {},
+    }))
+
+    expect(html).toContain('has-dismiss')
+  })
+
+  it('renders nothing when the cell is unoccupied', () => {
+    expect(renderToStaticMarkup(h(ModelOptionsOutlet, {
+      face: faceOf([]),
+      owner: {},
+      standard: {},
+    }))).toBe('')
   })
 })
 

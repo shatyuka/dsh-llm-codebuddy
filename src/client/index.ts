@@ -37,7 +37,6 @@ import { CodeBuddyModelSelect, MODEL_SELECT_CSS } from './model-select.js'
 import type { ModelSelectT } from './model-select.js'
 import { bindCodeBuddyRpc } from './bind.js'
 import type { CodeBuddyRpc } from './bind.js'
-import { LABEL_SLOT } from './label-outlet.js'
 import type { LabelSlotFace } from './label-outlet.js'
 import { badgesOf, creditsOf, rowRate } from './model-badges.js'
 import { moveModelId, orderModelsById, placeModelAt } from './model-order.js'
@@ -1410,19 +1409,19 @@ export function apply(ctx: Context): void {
     // Copy comes from the official `model` namespace, keeping the shell's own
     // wording (and any future key changes) for free.
     const modelT: ModelSelectT = ctx.locale.bind('model')
-    // The official seat owns the `conversation.input.model.label` declaration;
-    // a shadowing seat may not declare the same child (the slot core rejects a
-    // duplicate). The declaration survives shadowing, so read its winning
-    // contributor through the public registry surface instead. Both reads are
-    // closed over stable objects, so the outlet's uSES subscribe pairs stay
-    // referentially stable across renders.
+    // The official seat owns the `conversation.input.model.label` and `.options`
+    // declarations; a shadowing seat may not declare the same children (the slot
+    // core rejects a duplicate). The declarations survive shadowing, so read
+    // their winning contributors through the public registry surface instead.
+    // Both reads are closed over stable objects, so the outlet's uSES subscribe
+    // pairs stay referentially stable across renders.
     const locale = ctx.locale
     const labelSlot: LabelSlotFace = {
       slots: {
-        subscribe: (listener) => scope.slots.subscribe(LABEL_SLOT, listener),
-        version: () => scope.slots.getVersion(LABEL_SLOT),
-        winner: () => scope.slots.entriesOfSlot(LABEL_SLOT)[0],
-        survivors: () => scope.slots.entries(LABEL_SLOT),
+        subscribe: (key, listener) => scope.slots.subscribe(key, listener),
+        version: (key) => scope.slots.getVersion(key),
+        winners: (key) => scope.slots.entriesOfSlot(key),
+        survivors: (key) => scope.slots.entries(key),
       },
       locale: {
         subscribe: (listener) => locale.subscribe(listener),

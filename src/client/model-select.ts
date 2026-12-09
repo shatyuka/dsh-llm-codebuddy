@@ -33,7 +33,7 @@ import {
 import type { ModelLabelOwner, ModelSelectInjected } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type { Translate, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
 import { CODEBUDDY_PROVIDER } from '../constants.js'
-import { ModelLabelOutlet } from './label-outlet.js'
+import { ModelLabelOutlet, ModelOptionsOutlet } from './label-outlet.js'
 import type { LabelSlotFace } from './label-outlet.js'
 import { badgesOf, creditsOf, rowRate } from './model-badges.js'
 import { orderModelsById } from './model-order.js'
@@ -452,6 +452,21 @@ export function CodeBuddyModelSelect({
     paneFocus.current = from
     setPane('root')
   }
+  /**
+   * The owner share every `options` contributor receives, as the official seat
+   * builds it. The agent-team switch reads `locked`, dismisses the menu, and
+   * reports a failed save through `reportFailure`.
+   */
+  const controls = {
+    locked: locked || busy,
+    dismiss: (): void => {
+      close()
+      triggerRef.current?.focus()
+    },
+    reportFailure: (message: string): void => {
+      setToast({ text: message })
+    },
+  }
   const moveFocus = (offset: number): void => {
     const items = itemRefs.current.filter((item): item is HTMLButtonElement => item !== null)
     if (items.length === 0) return
@@ -642,6 +657,13 @@ export function CodeBuddyModelSelect({
           h('span', { className: 'cbms-cellValue' }, effortLabel),
           h(IconChevronRightOutlineRegular, { className: 'cbms-cellChevron' }),
         ) : null,
+        // Host-contributed rows after the model and effort cells, as the
+        // official seat appends them.
+        h(ModelOptionsOutlet, {
+          face: labelSlot,
+          owner: controls,
+          standard: standard as unknown as Record<string, unknown>,
+        }),
       ) : null,
       pane === 'model' ? h(Fragment, null,
         showSearch ? h('div', { className: 'cbms-searchRow' },
