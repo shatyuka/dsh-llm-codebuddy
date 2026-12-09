@@ -32,7 +32,7 @@ import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
 import type { ModelLabelOwner, ModelSelectInjected } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type { Translate, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { CODEBUDDY_PROVIDER } from '../constants.js'
-import { ModelLabelOutlet } from './label-outlet.js'
+import { ModelChildOutlet, ModelLabelOutlet, OPTIONS_SLOT, PANE_SLOT } from './label-outlet.js'
 import type { LabelSlotFace } from './label-outlet.js'
 import { badgesOf, creditsOf, rowRate } from './model-badges.js'
 import { orderModelsById } from './model-order.js'
@@ -41,17 +41,19 @@ import type { CodeBuddyPrefs } from './prefs.js'
 import type { CodeBuddyModelEntry } from '../protocol.js'
 
 /**
- * Which pane the dropdown shows: the root menu or one drilled-in list.
+ * Which pane the dropdown shows: the root menu, one drilled-in list, or a
+ * plugin-owned detail pane reached through `conversation.input.model.options`.
  *
- * The official seat also has a plugin-owned `detail` pane, reached through the
- * `conversation.input.model.options` slot. A shadowing seat cannot declare that
- * child (the slot core rejects a duplicate declaration), so it gets no
- * `renderSlot` and no way to reach such a pane.
+ * A shadowing seat cannot declare the `options` / `pane` children (the slot core
+ * rejects a duplicate declaration), so it gets no `renderSlot`; `ModelChildOutlet`
+ * renders both cells over the public registry surface instead, which is what
+ * makes `openPane` below resolve to a real pane.
  */
 type Pane =
   | { kind: 'root' }
   | { kind: 'model' }
   | { kind: 'effort' }
+  | { kind: 'detail', pane: { key: string, title: string } }
 
 /** Any pane reached by drilling from the root menu. */
 type DrilledPane = Exclude<Pane, { kind: 'root' }>
@@ -428,6 +430,11 @@ export function CodeBuddyModelSelect({
     paneFocus.current = null
     if (!open || intent === null) return
     if (intent === 'drill') {
+      if (pane.kind === 'detail') {
+        // A detail pane places its own initial focus (autoFocus commits before
+        // this effect); taking it back would undo the contributor's own choice.
+        return
+      }
       if (pane.kind === 'model' && showSearch && !mobile) {
         searchRef.current?.focus()
         return
@@ -493,6 +500,21 @@ export function CodeBuddyModelSelect({
     paneFocus.current = from
     setPane(ROOT_PANE)
   }
+  /**
+   * The owner share the `options` and `pane` contributors receive, as the
+   * official seat builds it. `openPane` is what makes a plugin's settings pane
+   * reachable: the agent-team row calls it with the key it registered under.
+   */
+  const controls = {
+    locked: locked || busy,
+    dismiss: (): void => {
+      close()
+      triggerRef.current?.focus()
+    },
+    reportFailure: (message: string): void => {
+      setToast({ seq: ++toastSeq.current, text: message })
+    },
+  }
   const moveFocus = (offset: number): void => {
     const items = itemRefs.current.filter((item): item is HTMLButtonElement => item !== null)
     if (items.length === 0) return
@@ -504,7 +526,7 @@ export function CodeBuddyModelSelect({
     if (event.key === 'Escape' && open) {
       event.preventDefault()
       // Escape backs out of a drilled pane first, then closes.
-      if (pane.kind !== 'root' && currentChoice !== undefined) back(pane)
+      if (pane.kind === 'detail' || (pane.kind !== 'root' && currentChoice !== undefined)) back(pane)
       else close(true)
       return
     }
@@ -556,6 +578,9 @@ export function CodeBuddyModelSelect({
     }
   }
   const onBlur = (event: React.FocusEvent): void => {
+    // Clicking a detail pane's explanation text clears focus without leaving
+    // its page, which must not close the menu.
+    if (pane.kind === 'detail' && event.relatedTarget === null) return
     if (event.relatedTarget instanceof Node
       && (rootRef.current?.contains(event.relatedTarget) === true || menuRef.current?.contains(event.relatedTarget) === true)) return
     close()
@@ -692,6 +717,17 @@ export function CodeBuddyModelSelect({
           h('span', { className: 'cbms-cellValue' }, effortLabel),
           h(IconChevronRightOutlineRegular, { className: 'cbms-cellChevron' }),
         ) : null,
+        // Host-contributed rows after the model and effort cells, as the
+        // official seat appends them.
+        h(ModelChildOutlet, {
+          face: labelSlot,
+          slot: OPTIONS_SLOT,
+          owner: {
+            ...controls,
+            openPane: (target: { key: string, title: string }): void => { drill({ kind: 'detail', pane: target }) },
+          },
+          standard: standard as unknown as Record<string, unknown>,
+        }),
       ) : null,
       pane.kind === 'model' ? h(Fragment, null,
         showSearch ? h('div', { className: 'cbms-searchRow' },
@@ -831,6 +867,18 @@ export function CodeBuddyModelSelect({
                 ? h(StateDot, { state: 'ongoing' })
                 : selected ? h(IconCheckOutlineRegular, null) : null),
           )
+        }),
+      ) : null,
+      // A plugin-owned detail pane, in the same scroll container the model and
+      // effort panes use. An unclaimed key renders nothing, so the menu is never
+      // left on a blank pane.
+      pane.kind === 'detail' ? h('div', { className: 'cbms-groups scrollable' },
+        h(ModelChildOutlet, {
+          face: labelSlot,
+          slot: PANE_SLOT,
+          entryKey: pane.pane.key,
+          owner: controls,
+          standard: standard as unknown as Record<string, unknown>,
         }),
       ) : null,
     )) : null,

@@ -12,7 +12,7 @@
  * `children` is deliberately absent: the official seat declares the label,
  * options, and pane children, and `SlotCore.register` rejects a second
  * declaration of the same child. Without its own declaration this seat gets no
- * `renderSlot`, so it reaches the shadowed label slot through `label-outlet`
+ * `renderSlot`, so it reaches all three shadowed children through `label-outlet`
  * instead.
  */
 export const MODEL_SEAT_SLOT_OPTIONS = {

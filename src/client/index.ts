@@ -39,7 +39,6 @@ import { CodeBuddyModelSelect, MODEL_SELECT_CSS } from './model-select.js'
 import { MODEL_SEAT_SLOT_OPTIONS, modelSelectable } from './model-seat.js'
 import { bindCodeBuddyRpc } from './bind.js'
 import type { CodeBuddyRpc } from './bind.js'
-import { LABEL_SLOT } from './label-outlet.js'
 import type { LabelSlotFace } from './label-outlet.js'
 import { badgesOf, creditsOf, rowRate } from './model-badges.js'
 import { moveModelId, orderModelsById, placeModelAt } from './model-order.js'
@@ -1415,10 +1414,10 @@ export function apply(ctx: Context): void {
     const locale = ctx.locale
     const labelSlot: LabelSlotFace = {
       slots: {
-        subscribe: (listener) => scope.slots.subscribe(LABEL_SLOT, listener),
-        version: () => scope.slots.getVersion(LABEL_SLOT),
-        winner: () => scope.slots.entriesOfSlot(LABEL_SLOT)[0],
-        survivors: () => scope.slots.entries(LABEL_SLOT),
+        subscribe: (key, listener) => scope.slots.subscribe(key, listener),
+        version: (key) => scope.slots.getVersion(key),
+        winners: (key) => scope.slots.entriesOfSlot(key),
+        survivors: (key) => scope.slots.entries(key),
       },
       locale: {
         subscribe: (listener) => locale.subscribe(listener),

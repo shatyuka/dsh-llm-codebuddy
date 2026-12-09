@@ -5,7 +5,8 @@ import type { ModelLabelOwner } from '@deepseek-ai/dsh-client-ui-model-selection
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createElement as h } from 'react'
 import {
-  LABEL_SLOT, ModelLabelOutlet, labelPropsOf, pickLabel, revisionSeat,
+  LABEL_SLOT, ModelChildOutlet, ModelLabelOutlet, OPTIONS_SLOT, PANE_SLOT,
+  labelPropsOf, pickLabel, revisionSeat,
 } from '../../src/client/label-outlet.js'
 import type { LabelSlotFace } from '../../src/client/label-outlet.js'
 
@@ -31,7 +32,7 @@ function faceOf(ledger: readonly StoredEntry[], revision = 0): LabelSlotFace {
     slots: {
       subscribe: () => () => {},
       version: () => 0,
-      winner: () => ledger[0],
+      winners: () => ledger,
       survivors: () => ledger,
     },
     locale: { subscribe: () => () => {}, revision: () => revision, bind },
@@ -161,10 +162,10 @@ describe('ModelLabelOutlet', () => {
 
     const face: LabelSlotFace = {
       slots: {
-        subscribe: (listener) => core.subscribe(LABEL_SLOT, listener),
-        version: () => core.getVersion(LABEL_SLOT),
-        winner: () => core.entriesOfSlot(LABEL_SLOT)[0],
-        survivors: () => core.entries(LABEL_SLOT),
+        subscribe: (key, listener) => core.subscribe(key, listener),
+        version: (key) => core.getVersion(key),
+        winners: (key) => core.entriesOfSlot(key),
+        survivors: (key) => core.entries(key),
       },
       locale: { subscribe: () => () => {}, revision: () => 0, bind: translate },
     }
@@ -175,6 +176,93 @@ describe('ModelLabelOutlet', () => {
     expect(html).toContain(`data-slot="${LABEL_SLOT}"`)
     expect(html).toContain('<em>badge</em>')
     expect(html).not.toContain('CB Flash')
+  })
+})
+
+describe('ModelChildOutlet', () => {
+  /** A face over a fixed ledger: no store ticks, one locale revision. */
+  function childFace(winners: readonly StoredEntry[], survivors = winners): LabelSlotFace {
+    return {
+      slots: {
+        subscribe: () => () => {},
+        version: () => 0,
+        winners: () => winners,
+        survivors: () => survivors,
+      },
+      locale: { subscribe: () => () => {}, revision: () => 0, bind: translate },
+    }
+  }
+
+  it('renders every option cell, in explicit order', () => {
+    const second = entry({ options: { id: 'b', order: 5 }, component: () => h('em', null, 'b') })
+    const first = entry({ options: { id: 'a', order: 1 }, component: () => h('em', null, 'a') })
+    const html = renderToStaticMarkup(h(ModelChildOutlet, {
+      face: childFace([second, first]),
+      slot: OPTIONS_SLOT,
+      owner: {},
+      standard: {},
+    }))
+
+    expect(html.indexOf('<em>a</em>')).toBeLessThan(html.indexOf('<em>b</em>'))
+  })
+
+  it('passes the owner share a contributor needs to open its pane', () => {
+    const row = ({ openPane }: { openPane?: unknown }) =>
+      h('em', null, typeof openPane === 'function' ? 'has-openPane' : 'missing')
+    const html = renderToStaticMarkup(h(ModelChildOutlet, {
+      face: childFace([entry({ options: { id: 'agent-team' }, component: row as never })]),
+      slot: OPTIONS_SLOT,
+      owner: { openPane: () => {} },
+      standard: {},
+    }))
+
+    expect(html).toContain('has-openPane')
+  })
+
+  it('runs the entry inject face with the session id, as the official outlet does', () => {
+    const seen: unknown[] = []
+    const pane = (props: Record<string, unknown>) => h('em', null, String(props['selectTeamMode']))
+    const html = renderToStaticMarkup(h(ModelChildOutlet, {
+      face: childFace([entry({
+        options: { key: 'agent-team' },
+        component: pane as never,
+        inject: ((sessionId: string) => {
+          seen.push(sessionId)
+          return { selectTeamMode: 'injected' }
+        }) as never,
+      })]),
+      slot: PANE_SLOT,
+      entryKey: 'agent-team',
+      owner: {},
+      standard: { sessionId: 's1' },
+    }))
+
+    expect(seen).toEqual(['s1'])
+    expect(html).toContain('injected')
+  })
+
+  it('renders only the keyed pane that matches', () => {
+    const mine = entry({ options: { key: 'agent-team' }, component: () => h('em', null, 'mine') })
+    const other = entry({ options: { key: 'other' }, component: () => h('em', null, 'other') })
+    const html = renderToStaticMarkup(h(ModelChildOutlet, {
+      face: childFace([mine, other]),
+      slot: PANE_SLOT,
+      entryKey: 'agent-team',
+      owner: {},
+      standard: {},
+    }))
+
+    expect(html).toContain('<em>mine</em>')
+    expect(html).not.toContain('<em>other</em>')
+  })
+
+  it('renders nothing when the cell is unoccupied', () => {
+    expect(renderToStaticMarkup(h(ModelChildOutlet, {
+      face: childFace([]),
+      slot: OPTIONS_SLOT,
+      owner: {},
+      standard: {},
+    }))).toBe('')
   })
 })
 
