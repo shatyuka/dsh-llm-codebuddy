@@ -1,6 +1,6 @@
 {
   "name": "@shatyuka/dsh-llm-codebuddy",
-  "version": "0.12.0-alpha.1",
+  "version": "0.12.0-alpha.2",
   "description": "Tencent CodeBuddy plugin for DeepSeek Harness (dsh).",
   "author": "shatyuka",
   "license": "MIT",
