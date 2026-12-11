@@ -35,7 +35,7 @@ import { CODEBUDDY_PROVIDER } from '../constants.js'
 import { ModelChildOutlet, ModelLabelOutlet, OPTIONS_SLOT, PANE_SLOT } from './label-outlet.js'
 import type { LabelSlotFace } from './label-outlet.js'
 import { badgesOf, creditsOf, rowRate } from './model-badges.js'
-import { orderModelsById } from './model-order.js'
+import { isModelHidden, orderModelsById } from './model-order.js'
 import { useCodeBuddyPrefs } from './prefs.js'
 import type { CodeBuddyPrefs } from './prefs.js'
 import type { CodeBuddyModelEntry } from '../protocol.js'
@@ -307,8 +307,11 @@ export function CodeBuddyModelSelect({
   // Durable arrangement of this provider's rows, owned by the settings page.
   // The seat re-renders as the arrangement changes, so an edit while the menu
   // is open lands immediately.
-  const { modelOrder, hiddenModels } = useCodeBuddyPrefs(prefs)
-  const hiddenIds = useMemo(() => new Set<string>(hiddenModels), [hiddenModels])
+  const { modelOrder, hiddenModels, hideAllModels, shownModels } = useCodeBuddyPrefs(prefs)
+  const visibility = useMemo(
+    () => ({ hiddenModels, hideAllModels, shownModels }),
+    [hiddenModels, hideAllModels, shownModels],
+  )
 
   // The menu's view of each group: the CodeBuddy group follows the persisted
   // order and drops hidden ids, so they disappear from search as well; other
@@ -318,9 +321,9 @@ export function CodeBuddyModelSelect({
   const displayGroups = useMemo(() => groups.map((group) => group.id === CODEBUDDY_PROVIDER
     ? {
       ...group,
-      models: orderModelsById(group.models, modelOrder).filter((model) => !hiddenIds.has(model.id)),
+      models: orderModelsById(group.models, modelOrder).filter((model) => !isModelHidden(model.id, visibility)),
     }
-    : group), [groups, modelOrder, hiddenIds])
+    : group), [groups, modelOrder, visibility])
 
   // Identity of the rows the shared directory currently advertises, including
   // the name and harness description (the credit multiplier) so a display-fact
@@ -837,7 +840,8 @@ export function CodeBuddyModelSelect({
         state.status === 'ready' && filteredGroups.length === 0 ? h('div', {
           className: 'cbms-empty',
           role: 'status',
-        }, t(choices.length === 0 ? 'empty.models' : 'search.empty')) : null,
+          // Nothing visible at all reads as "none available", not a search miss.
+        }, t(visibleCount === 0 ? 'empty.models' : 'search.empty')) : null,
       ) : null,
       pane.kind === 'effort' ? h(Fragment, null,
         state.error !== null && lastActionRef.current === 'load' ? h('div', { className: 'cbms-error' },

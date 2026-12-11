@@ -18,12 +18,16 @@ import {
   DANGER_PCT_MIN,
   DEFAULT_CREDIT_UNIT,
   DEFAULT_DANGER_PCT,
+  DEFAULT_HIDE_ALL_MODELS,
   DEFAULT_SHOW_USAGE,
   HIDDEN_MODELS_FIELD,
+  HIDE_ALL_MODELS_FIELD,
   MODEL_ORDER_FIELD,
+  SHOWN_MODELS_FIELD,
   SHOW_USAGE_FIELD,
   defaultHiddenModels,
   defaultModelOrder,
+  defaultShownModels,
 } from './settings.js'
 import type { CodeBuddySettings } from './settings.js'
 
@@ -44,4 +48,6 @@ export const SettingsFields: {
   [DANGER_PCT_FIELD]: z.number().step(1).min(DANGER_PCT_MIN).max(DANGER_PCT_MAX).default(DEFAULT_DANGER_PCT),
   [MODEL_ORDER_FIELD]: z.array(z.string()).default(defaultModelOrder()),
   [HIDDEN_MODELS_FIELD]: z.array(z.string()).default(defaultHiddenModels()),
+  [HIDE_ALL_MODELS_FIELD]: z.boolean().default(DEFAULT_HIDE_ALL_MODELS),
+  [SHOWN_MODELS_FIELD]: z.array(z.string()).default(defaultShownModels()),
 }

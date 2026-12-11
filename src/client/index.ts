@@ -41,7 +41,7 @@ import { bindCodeBuddyRpc } from './bind.js'
 import type { CodeBuddyRpc } from './bind.js'
 import type { LabelSlotFace } from './label-outlet.js'
 import { badgesOf, creditsOf, rowRate } from './model-badges.js'
-import { moveModelId, orderModelsById, placeModelAt } from './model-order.js'
+import { isAllModelsShown, isModelHidden, moveModelId, orderModelsById, placeModelAt } from './model-order.js'
 import { createCodeBuddyPrefs, useCodeBuddyPrefs, usePersistentPrefs } from './prefs.js'
 import type { CodeBuddyPrefs } from './prefs.js'
 import {
@@ -870,7 +870,7 @@ function ModelPrefs({ rpc, t, prefs, signedIn }: {
   prefs: CodeBuddyPrefs
   signedIn: boolean
 }): ReactElement {
-  const { modelOrder, hiddenModels } = useCodeBuddyPrefs(prefs)
+  const { modelOrder, hiddenModels, hideAllModels, shownModels } = useCodeBuddyPrefs(prefs)
   const [models, setModels] = useState<readonly CodeBuddyModelEntry[] | undefined>(undefined)
   const [loadError, setLoadError] = useState<string | undefined>(undefined)
   const [reloadSeq, setReloadSeq] = useState(0)
@@ -921,7 +921,10 @@ function ModelPrefs({ rpc, t, prefs, signedIn }: {
     const base = models === undefined ? [] : orderModelsById(models, modelOrder)
     return drag === null ? base : placeModelAt(base, drag.id, drag.toIndex)
   }, [models, modelOrder, drag])
-  const hiddenIds = useMemo(() => new Set<string>(hiddenModels), [hiddenModels])
+  const visibility = useMemo(
+    () => ({ hiddenModels, hideAllModels, shownModels }),
+    [hiddenModels, hideAllModels, shownModels],
+  )
 
   const move = (id: string, delta: number): void => {
     // Snapshot the full displayed arrangement, so a server-side addition keeps
@@ -929,9 +932,7 @@ function ModelPrefs({ rpc, t, prefs, signedIn }: {
     prefs.setModelOrder(moveModelId(arranged.map((model) => model.id), id, delta))
   }
   const setHidden = (id: string, hidden: boolean): void => {
-    prefs.setHiddenModels(hidden
-      ? [...hiddenModels, id]
-      : hiddenModels.filter((entry) => entry !== id))
+    prefs.setModelHidden(id, hidden)
   }
 
   /** Begin carrying a row from its grip: primary pointer only. */
@@ -1048,7 +1049,7 @@ function ModelPrefs({ rpc, t, prefs, signedIn }: {
   } else {
     body.push(h('div', { key: 'list', className: 'cb-modelList', role: 'list' },
       arranged.map((model, index) => {
-        const hidden = hiddenIds.has(model.id)
+        const hidden = isModelHidden(model.id, visibility)
         const dragging = drag !== null && drag.id === model.id
         const rate = rowRate(creditsOf(model), model.promotion)
         return h('div', {
@@ -1115,11 +1116,13 @@ function ModelPrefs({ rpc, t, prefs, signedIn }: {
     ))
   }
 
-  // Gated like the rows it acts on.
-  const showReset = loadError === undefined && signedIn
+  // Gated like the rows they act on.
+  const showBulk = loadError === undefined && signedIn
     && models !== undefined && models.length > 0
-  // Default is both an unarranged order AND nothing hidden.
-  const isDefault = modelOrder.length === 0 && hiddenModels.length === 0
+  // Default is no override at all.
+  const isDefault = modelOrder.length === 0 && isAllModelsShown(visibility)
+  const isAllSelected = isAllModelsShown(visibility)
+  const isNoneSelected = arranged.length > 0 && arranged.every((model) => isModelHidden(model.id, visibility))
 
   return h('div', { className: 'cb-modelPrefs' },
     h('div', { className: 'cb-modelHeader' },
@@ -1127,15 +1130,33 @@ function ModelPrefs({ rpc, t, prefs, signedIn }: {
         h('div', { className: 'cb-prefTitle' }, t('modelPrefs')),
         h('div', { className: 'cb-prefDesc' }, t('modelPrefsDesc')),
       ),
-      // One write restores both halves: catalog order and full visibility.
-      showReset ? h(Button, {
-        variant: 'ghost',
-        size: 'sm',
-        className: 'cb-modelReset',
-        title: t('modelResetHint'),
-        disabled: isDefault,
-        onClick: () => { prefs.resetModelPrefs() },
-      }, t('modelReset')) : null,
+      showBulk ? h('div', { className: 'cb-modelBulk' },
+        h(Button, {
+          variant: 'ghost',
+          size: 'sm',
+          className: 'cb-modelBulkButton',
+          title: t('modelSelectAllHint'),
+          disabled: isAllSelected,
+          onClick: () => { prefs.showAllModels() },
+        }, t('modelSelectAll')),
+        h(Button, {
+          variant: 'ghost',
+          size: 'sm',
+          className: 'cb-modelBulkButton',
+          title: t('modelSelectNoneHint'),
+          disabled: isNoneSelected,
+          onClick: () => { prefs.hideAllModels() },
+        }, t('modelSelectNone')),
+        // One write restores order and visibility together.
+        h(Button, {
+          variant: 'ghost',
+          size: 'sm',
+          className: 'cb-modelBulkButton',
+          title: t('modelResetHint'),
+          disabled: isDefault,
+          onClick: () => { prefs.resetModelPrefs() },
+        }, t('modelReset')),
+      ) : null,
     ),
     ...body,
   )
@@ -1194,6 +1215,10 @@ const DICTS = {
     'moveUpModel': '上移 {name}',
     'moveDownModel': '下移 {name}',
     'modelShowSwitch': '在菜单中显示 {name}',
+    'modelSelectAll': '全选',
+    'modelSelectAllHint': '显示全部模型，包括之后新增的模型',
+    'modelSelectNone': '全不选',
+    'modelSelectNoneHint': '隐藏全部模型，包括之后新增的模型',
     'modelReset': '恢复默认',
     'modelResetHint': '恢复默认顺序，并重新显示全部模型',
     'dragModel': '拖动调整顺序',
@@ -1246,6 +1271,10 @@ const DICTS = {
     'moveUpModel': 'Move {name} up',
     'moveDownModel': 'Move {name} down',
     'modelShowSwitch': 'Show {name} in the menu',
+    'modelSelectAll': 'Select all',
+    'modelSelectAllHint': 'Show every model, including ones added later',
+    'modelSelectNone': 'Select none',
+    'modelSelectNoneHint': 'Hide every model, including ones added later',
     'modelReset': 'Reset',
     'modelResetHint': 'Restore the default order and show every model again',
     'dragModel': 'Drag to reorder',
@@ -1327,7 +1356,8 @@ const PREF_CSS = `
 .cb-modelCredits{color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums;white-space:nowrap;flex:none;font-size:12px;line-height:18px;font-weight:400}
 .cb-modelCreditsFree{color:var(--dsw-alias-state-success-primary)}
 .cb-modelCreditsPromo{color:var(--dsw-alias-state-business-primary)}
-.cb-modelReset{flex:none;margin-top:2px;color:var(--dsw-alias-label-secondary);font-weight:400}
+.cb-modelBulk{display:flex;flex:none;gap:4px;margin-top:2px}
+.cb-modelBulkButton{color:var(--dsw-alias-label-secondary);font-weight:400}
 `
 const PREF_CSS_TAG = '@shatyuka/dsh-llm-codebuddy/pref.module.css'
 

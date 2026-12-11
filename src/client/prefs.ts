@@ -17,13 +17,17 @@ import {
   DANGER_PCT_MIN,
   DEFAULT_CREDIT_UNIT,
   DEFAULT_DANGER_PCT,
+  DEFAULT_HIDE_ALL_MODELS,
   DEFAULT_SHOW_USAGE,
   HIDDEN_MODELS_FIELD,
+  HIDE_ALL_MODELS_FIELD,
   MODEL_ORDER_FIELD,
+  SHOWN_MODELS_FIELD,
   SHOW_USAGE_FIELD,
   isCreditUnit,
 } from '../settings.js'
 import type { CodeBuddySettings, CreditUnit } from '../settings.js'
+import { isAllModelsShown, isModelHidden } from './model-order.js'
 
 /**
  * Shown before the Host answers. A factory, since `getSnapshot()` hands the
@@ -36,6 +40,8 @@ function fallback(): CodeBuddySettings {
     dangerPct: DEFAULT_DANGER_PCT,
     modelOrder: [],
     hiddenModels: [],
+    hideAllModels: DEFAULT_HIDE_ALL_MODELS,
+    shownModels: [],
   }
 }
 
@@ -59,7 +65,10 @@ function sameIds(a: readonly string[], b: readonly string[]): boolean {
  * unusable value, which is dropped (optional) or defaulted (required).
  */
 function normalize(section: CodeBuddySettings): CodeBuddySettings {
-  const { showUsage, customLimit, customLimitUnit, dangerPct, modelOrder, hiddenModels } = section
+  const {
+    showUsage, customLimit, customLimitUnit, dangerPct,
+    modelOrder, hiddenModels, hideAllModels, shownModels,
+  } = section
   const next: CodeBuddySettings = {
     showUsage: typeof showUsage === 'boolean' ? showUsage : DEFAULT_SHOW_USAGE,
     // The unit only ever names a conversion the browser has; an unknown one
@@ -71,6 +80,8 @@ function normalize(section: CodeBuddySettings): CodeBuddySettings {
       : DEFAULT_DANGER_PCT,
     modelOrder: stringList(modelOrder),
     hiddenModels: stringList(hiddenModels),
+    hideAllModels: typeof hideAllModels === 'boolean' ? hideAllModels : DEFAULT_HIDE_ALL_MODELS,
+    shownModels: stringList(shownModels),
   }
   if (typeof customLimit === 'number' && Number.isFinite(customLimit) && customLimit >= CUSTOM_LIMIT_MIN) {
     next.customLimit = customLimit
@@ -86,6 +97,8 @@ function equal(a: CodeBuddySettings, b: CodeBuddySettings): boolean {
     && a.dangerPct === b.dangerPct
     && sameIds(a.modelOrder, b.modelOrder)
     && sameIds(a.hiddenModels, b.hiddenModels)
+    && a.hideAllModels === b.hideAllModels
+    && sameIds(a.shownModels, b.shownModels)
 }
 
 /**
@@ -121,13 +134,20 @@ export interface CodeBuddyPrefs {
    */
   setModelOrder(order: readonly string[]): void
   /**
-   * Set the model ids hidden from the selector's menu. An empty list shows
-   * every model again by clearing the override, as above.
+   * Hide one model, or show it again. Under {@link hideAllModels} a show goes
+   * to the exception list instead, so the flag keeps covering every other model.
    */
-  setHiddenModels(ids: readonly string[]): void
+  setModelHidden(id: string, hidden: boolean): void
+  /** Show every provider model again. */
+  showAllModels(): void
+  /**
+   * Hide every provider model, including ones the catalog adds afterwards:
+   * the blanket flag replaces a list that would go stale.
+   */
+  hideAllModels(): void
   /**
    * Restore the model menu to its defaults: catalog order and nothing hidden.
-   * One atomic write, so the two clears cannot settle apart.
+   * One atomic write, so the clears cannot settle apart.
    */
   resetModelPrefs(): void
   /** Release the form subscription; called on plugin unload. */
@@ -196,6 +216,8 @@ export function createCodeBuddyPrefs(form: ConfigForm<CodeBuddySettings>): CodeB
         dangerPct: current.dangerPct,
         modelOrder: current.modelOrder,
         hiddenModels: current.hiddenModels,
+        hideAllModels: current.hideAllModels,
+        shownModels: current.shownModels,
       }
       if (value !== undefined) next.customLimit = value
       write(
@@ -231,9 +253,25 @@ export function createCodeBuddyPrefs(form: ConfigForm<CodeBuddySettings>): CodeB
           : () => form.set(MODEL_ORDER_FIELD, next),
       )
     },
-    setHiddenModels: (ids) => {
-      if (sameIds(ids, current.hiddenModels)) return
-      const next = [...ids]
+    setModelHidden: (id, hidden) => {
+      if (isModelHidden(id, current) === hidden) return
+      if (current.hideAllModels) {
+        // Only the exception list changes, so every other model stays hidden.
+        const shown = hidden
+          ? current.shownModels.filter((entry) => entry !== id)
+          : [...current.shownModels, id]
+        const next = [...shown]
+        write(
+          { ...current, shownModels: next },
+          next.length === 0
+            ? () => form.unset(SHOWN_MODELS_FIELD)
+            : () => form.set(SHOWN_MODELS_FIELD, next),
+        )
+        return
+      }
+      const next = hidden
+        ? [...current.hiddenModels, id]
+        : current.hiddenModels.filter((entry) => entry !== id)
       write(
         { ...current, hiddenModels: next },
         next.length === 0
@@ -241,14 +279,39 @@ export function createCodeBuddyPrefs(form: ConfigForm<CodeBuddySettings>): CodeB
           : () => form.set(HIDDEN_MODELS_FIELD, next),
       )
     },
+    showAllModels: () => {
+      // Nothing hidden: skip cashing a revision fence for a no-op.
+      if (isAllModelsShown(current)) return
+      write(
+        { ...current, hiddenModels: [], hideAllModels: false, shownModels: [] },
+        () => form.mutate([
+          { op: 'unset', path: [HIDDEN_MODELS_FIELD] },
+          { op: 'unset', path: [HIDE_ALL_MODELS_FIELD] },
+          { op: 'unset', path: [SHOWN_MODELS_FIELD] },
+        ]),
+      )
+    },
+    hideAllModels: () => {
+      // Already blanket-hidden with no exception: skip cashing a fence.
+      if (current.hideAllModels && current.shownModels.length === 0) return
+      write(
+        { ...current, hideAllModels: true, shownModels: [] },
+        () => form.mutate([
+          { op: 'set', path: [HIDE_ALL_MODELS_FIELD], value: true },
+          { op: 'unset', path: [SHOWN_MODELS_FIELD] },
+        ]),
+      )
+    },
     resetModelPrefs: () => {
       // Already default: skip cashing a revision fence for a no-op.
-      if (current.modelOrder.length === 0 && current.hiddenModels.length === 0) return
+      if (current.modelOrder.length === 0 && isAllModelsShown(current)) return
       write(
-        { ...current, modelOrder: [], hiddenModels: [] },
+        { ...current, modelOrder: [], hiddenModels: [], hideAllModels: false, shownModels: [] },
         () => form.mutate([
           { op: 'unset', path: [MODEL_ORDER_FIELD] },
           { op: 'unset', path: [HIDDEN_MODELS_FIELD] },
+          { op: 'unset', path: [HIDE_ALL_MODELS_FIELD] },
+          { op: 'unset', path: [SHOWN_MODELS_FIELD] },
         ]),
       )
     },
