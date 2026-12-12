@@ -22,7 +22,7 @@
 
 | 要求 | 版本 |
 | --- | --- |
-| DeepSeek Harness（`dsh`） | `>= 0.2.3-alpha.3` |
+| DeepSeek Harness（`dsh`） | `>= 0.3.0-alpha.1` |
 
 设置页、模型选择器、用量指示器等 Web UI 功能需要 `web` profile。
 
