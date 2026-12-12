@@ -1,8 +1,8 @@
 /**
  * Render the shadowed composer seat's child slots.
  *
- * `conversation.input.model.label` and `.options` are declared exclusively by
- * the official seat's `children` table. A seat that shadows
+ * `conversation.input.model.label`, `.options`, and `.pane` are declared
+ * exclusively by the official seat's `children` table. A seat that shadows
  * `conversation.input.model` cannot declare the same children — the slot core
  * rejects the second declaration — but the official declarations and their
  * contributors survive the shadowing. This module reads the winning
@@ -24,10 +24,11 @@
  * - **crash containment** — a crashing contributor retires and the next
  *   survivor renders, as a shadowing outlet does;
  * - **cell projection** — `label` is a single inline cell, `options` a list
- *   (one row per `id`, ordered by explicit `order`);
- * - **entry `inject`** — `ModelOptionsOutlet` runs each contributor's own
+ *   (one row per `id`, ordered by explicit `order`), `pane` keyed (the winner
+ *   whose `key` matches the requested one);
+ * - **entry `inject`** — `ModelChildOutlet` runs each contributor's own
  *   business face with the session id, as the official outlet's `runInject`
- *   does. The agent-team switch receives `selectTeamMode` that way.
+ *   does. The agent-team pane receives `selectTeamMode` that way.
  *
  * The residual gap is ownership: the official outlet retires a crashed entry
  * through `SlotRendererHost.reportEntryError`, which is not on the public
@@ -47,17 +48,20 @@
 
 import type { ComponentType, ReactElement, ReactNode } from 'react'
 import { Component, createElement as h, Fragment, useReducer, useSyncExternalStore } from 'react'
-import type { StoredEntry, Translate } from '@deepseek-ai/dsh-client-ui-slots'
+import type { StoredEntry, Translate } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ModelLabelOwner } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 
-/** The single inline cell this module renders; also the anchor's `data-slot` value. */
+/** The single cell this module renders; also the anchor's `data-slot` value. */
 export const LABEL_SLOT = 'conversation.input.model.label'
 
-/** The root menu's appended option rows, rendered by {@link ModelOptionsOutlet}. */
+/** The root menu's appended option rows, rendered by {@link ModelChildOutlet}. */
 export const OPTIONS_SLOT = 'conversation.input.model.options'
 
+/** The plugin-owned detail panes, rendered by {@link ModelChildOutlet}. */
+export const PANE_SLOT = 'conversation.input.model.pane'
+
 /** The shadowed child cells this module renders. */
-export type ChildSlotKey = typeof LABEL_SLOT | typeof OPTIONS_SLOT
+export type ChildSlotKey = typeof LABEL_SLOT | typeof OPTIONS_SLOT | typeof PANE_SLOT
 
 /** Public reads the shadow seat needs to render its undeclarable child slots. */
 export interface LabelSlotFace {
@@ -199,7 +203,7 @@ interface LabelBoundaryProps {
   /** Report the crash so the outlet retires this contributor. */
   onCrash: () => void
   /** The cell the crashed contributor belonged to, for the log. */
-  slot: ChildSlotKey
+  slot: string
   children?: ReactNode
 }
 
@@ -233,7 +237,7 @@ class LabelBoundary extends Component<LabelBoundaryProps, LabelBoundaryState> {
   }
 }
 
-/** Resolve one child cell through the keyed face, re-rendering on change. */
+/** Resolve the child cell's winners through the keyed face, re-rendering on change. */
 function useCell(face: LabelSlotFace, slot: ChildSlotKey): {
   winners: readonly StoredEntry[]
   survivors: readonly StoredEntry[]
@@ -310,8 +314,8 @@ export function ModelLabelOutlet({ face, owner, standard, fallback }: {
  * Run one contributor's own business face, as the official outlet does.
  *
  * The argument is declaration-derived: `sessionId` for a session-scoped slot,
- * which this cell is. A contributor without a face renders with the owner props
- * alone; a throwing face degrades to the same.
+ * which both cells here are. A contributor without a face renders with the
+ * owner props alone; a throwing face degrades to the same.
  */
 function injectedOf(entry: StoredEntry, sessionId: string): Record<string, unknown> {
   const inject = entry.inject as ((...args: unknown[]) => Record<string, unknown>) | undefined
@@ -325,46 +329,54 @@ function injectedOf(entry: StoredEntry, sessionId: string): Record<string, unkno
 }
 
 /**
- * Render the shadowed `options` cell: the rows a host appends after the model
- * and reasoning controls.
+ * Render the shadowed `options` and `pane` cells.
  *
- * The official seat declares the cell and renders it through `renderSlot`, which
+ * The official seat declares both and renders them through `renderSlot`, which
  * a shadowing seat never receives. This reaches the same contributors over the
- * public registry surface: one row per `id` cell, in explicit `order` with the
- * ledger's priority sequence as the tie-break. The agent-team switch is
- * contributed this way, so without this outlet it vanishes while this seat
- * shadows the official one.
+ * public registry surface: `options` is a list (one row per `id` cell, ordered
+ * by explicit `order`), `pane` is keyed (the winner whose `key` matches). The
+ * agent-team switch and its settings pane are contributed this way, so without
+ * this outlet they vanish while this seat shadows the official one.
  *
  * @param props.face - registry and locale reads for the child cells.
+ * @param props.slot - which cell to render.
+ * @param props.entryKey - for the keyed cell, the pane's registration key.
  * @param props.owner - the owner share this occurrence passes.
  * @param props.standard - the seat's session standard props.
- * @returns the anchored option rows, or nothing when the cell is unoccupied.
+ * @returns the anchored contributors, or nothing when the cell is unoccupied.
  */
-export function ModelOptionsOutlet({ face, owner, standard }: {
+export function ModelChildOutlet({ face, slot, entryKey, owner, standard }: {
   face: LabelSlotFace
+  slot: typeof OPTIONS_SLOT | typeof PANE_SLOT
+  entryKey?: string
   owner: Readonly<Record<string, unknown>>
   standard: Readonly<Record<string, unknown>>
 }): ReactElement | null {
-  const { winners, survivors, revision, rerender } = useCell(face, OPTIONS_SLOT)
+  const { winners, survivors, revision, rerender } = useCell(face, slot)
   const sessionId = typeof standard['sessionId'] === 'string' ? standard['sessionId'] : ''
-  const rendered = [...winners]
-    .sort((left, right) => (left.options.order ?? 0) - (right.options.order ?? 0))
-    .flatMap((cell) => {
-      // A retired winner hands the row to the next occupant of the same cell.
-      const entry = [cell, ...survivors].find((candidate) =>
-        candidate.options.id === cell.options.id && !retired.has(candidate))
-      return entry === undefined ? [] : [entry]
-    })
+  // Keyed: the one cell whose key matches. List: every id cell's winner, in
+  // explicit order with the ledger's priority sequence as the tie-break.
+  const cells = entryKey === undefined
+    ? [...winners].sort((left, right) => (left.options.order ?? 0) - (right.options.order ?? 0))
+    : winners.filter((entry) => entry.options.key === entryKey)
+  const rendered = cells.flatMap((cell) => {
+    // A retired winner hands the row to the next occupant of the same cell.
+    const entry = [cell, ...survivors].find((candidate) =>
+      candidate.options.id === cell.options.id
+      && candidate.options.key === cell.options.key
+      && !retired.has(candidate))
+    return entry === undefined ? [] : [entry]
+  })
   if (rendered.length === 0) return null
   return h(Fragment, null, ...rendered.map((entry) => h('span', {
     key: entryKeyOf(entry),
-    'data-slot': OPTIONS_SLOT,
+    'data-slot': slot,
     style: DISPLAY_CONTENTS,
   },
     h(
       LabelBoundary,
       {
-        slot: OPTIONS_SLOT,
+        slot,
         onCrash: () => {
           retired.add(entry)
           rerender()

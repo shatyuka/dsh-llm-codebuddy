@@ -5,6 +5,30 @@
  * @module dsh-llm-codebuddy/model-order
  */
 
+/** The durable visibility half of the arrangement. */
+export interface ModelVisibility {
+  /** Ids hidden from the menu. */
+  readonly hiddenModels: readonly string[]
+  /** Hide every id, including ones the catalog adds later. */
+  readonly hideAllModels: boolean
+  /** Ids kept visible while `hideAllModels` stands. */
+  readonly shownModels: readonly string[]
+}
+
+/**
+ * Whether one model id is hidden from the menu. The blanket flag decides
+ * first, so "select none" keeps a model the server adds later hidden.
+ */
+export function isModelHidden(id: string, visibility: ModelVisibility): boolean {
+  if (!visibility.hideAllModels) return visibility.hiddenModels.includes(id)
+  return !visibility.shownModels.includes(id)
+}
+
+/** Whether the visibility fields hold no override, so every model shows. */
+export function isAllModelsShown(visibility: ModelVisibility): boolean {
+  return visibility.hiddenModels.length === 0 && !visibility.hideAllModels
+}
+
 /**
  * Arrange catalog models by a persisted id order.
  *

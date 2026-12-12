@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { moveModelId, orderModelsById, placeModelAt } from '../../src/client/model-order.js'
+import { isAllModelsShown, isModelHidden, moveModelId, orderModelsById, placeModelAt } from '../../src/client/model-order.js'
 
 /** A catalog-like row list. */
 function models(...ids: string[]): { id: string }[] {
@@ -54,6 +54,42 @@ describe('orderModelsById', () => {
     expect(output).not.toBe(input)
     // Sorting the copy must reuse the same row objects, not clone them.
     expect(output[0]).toBe(input[2])
+  })
+})
+
+describe('isModelHidden', () => {
+  it('reads the denylist while the blanket flag is off', () => {
+    const visibility = { hiddenModels: ['a'], hideAllModels: false, shownModels: [] }
+    expect(isModelHidden('a', visibility)).toBe(true)
+    expect(isModelHidden('b', visibility)).toBe(false)
+  })
+
+  it('hides every id under the blanket flag, including an unlisted one', () => {
+    // The whole point: an id the catalog only lists later is hidden too.
+    const visibility = { hiddenModels: [], hideAllModels: true, shownModels: [] }
+    expect(isModelHidden('a', visibility)).toBe(true)
+    expect(isModelHidden('added-later', visibility)).toBe(true)
+  })
+
+  it('lets the exception list win over the blanket flag', () => {
+    const visibility = { hiddenModels: [], hideAllModels: true, shownModels: ['a'] }
+    expect(isModelHidden('a', visibility)).toBe(false)
+    expect(isModelHidden('b', visibility)).toBe(true)
+  })
+
+  it('ignores the denylist while the blanket flag stands', () => {
+    // The flag decides first, so an id in both lists still shows.
+    const visibility = { hiddenModels: ['a'], hideAllModels: true, shownModels: ['a'] }
+    expect(isModelHidden('a', visibility)).toBe(false)
+  })
+})
+
+describe('isAllModelsShown', () => {
+  it('holds only when neither the denylist nor the blanket flag is set', () => {
+    expect(isAllModelsShown({ hiddenModels: [], hideAllModels: false, shownModels: [] })).toBe(true)
+    expect(isAllModelsShown({ hiddenModels: ['a'], hideAllModels: false, shownModels: [] })).toBe(false)
+    expect(isAllModelsShown({ hiddenModels: [], hideAllModels: true, shownModels: [] })).toBe(false)
+    expect(isAllModelsShown({ hiddenModels: [], hideAllModels: true, shownModels: ['a'] })).toBe(false)
   })
 })
 

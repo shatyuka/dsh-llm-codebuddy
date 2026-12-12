@@ -22,7 +22,7 @@ Sign in through your browser — **no API key required** — and use CodeBuddy's
 
 | Requirement | Version |
 | --- | --- |
-| DeepSeek Harness (`dsh`) | `>= 0.2.2-rc.2` |
+| DeepSeek Harness (`dsh`) | `>= 0.3.0-alpha.1` |
 
 Web UI features such as the settings page, model picker, and usage indicator require the `web` profile.
 

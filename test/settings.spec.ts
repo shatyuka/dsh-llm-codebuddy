@@ -10,12 +10,16 @@ import {
   DANGER_PCT_MIN,
   DEFAULT_CREDIT_UNIT,
   DEFAULT_DANGER_PCT,
+  DEFAULT_HIDE_ALL_MODELS,
   DEFAULT_SHOW_USAGE,
   HIDDEN_MODELS_FIELD,
+  HIDE_ALL_MODELS_FIELD,
   MODEL_ORDER_FIELD,
+  SHOWN_MODELS_FIELD,
   SHOW_USAGE_FIELD,
   defaultHiddenModels,
   defaultModelOrder,
+  defaultShownModels,
   isCreditUnit,
 } from '../src/settings.js'
 
@@ -32,6 +36,8 @@ describe('settings vocabulary', () => {
       DANGER_PCT_FIELD,
       MODEL_ORDER_FIELD,
       HIDDEN_MODELS_FIELD,
+      HIDE_ALL_MODELS_FIELD,
+      SHOWN_MODELS_FIELD,
     ]
     expect(new Set(fields).size).toBe(fields.length)
   })
@@ -54,9 +60,14 @@ describe('settings vocabulary', () => {
 })
 
 describe('list defaults', () => {
-  it('defaults both model lists to empty', () => {
+  it('defaults every model list to empty', () => {
     expect(defaultModelOrder()).toEqual([])
     expect(defaultHiddenModels()).toEqual([])
+    expect(defaultShownModels()).toEqual([])
+  })
+
+  it('defaults the hide-all flag to off, so every model starts visible', () => {
+    expect(DEFAULT_HIDE_ALL_MODELS).toBe(false)
   })
 
   it('returns a fresh array each call, since callers may mutate it', () => {

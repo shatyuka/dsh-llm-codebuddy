@@ -7,7 +7,9 @@ import {
   CUSTOM_LIMIT_UNIT_FIELD,
   DANGER_PCT_FIELD,
   HIDDEN_MODELS_FIELD,
+  HIDE_ALL_MODELS_FIELD,
   MODEL_ORDER_FIELD,
+  SHOWN_MODELS_FIELD,
   SHOW_USAGE_FIELD,
 } from '../../src/settings.js'
 
@@ -102,6 +104,8 @@ describe('initial snapshot', () => {
       dangerPct: 90,
       modelOrder: [],
       hiddenModels: [],
+      hideAllModels: false,
+      shownModels: [],
     })
   })
 
@@ -113,6 +117,8 @@ describe('initial snapshot', () => {
       dangerPct: 75,
       modelOrder: ['b', 'a'],
       hiddenModels: ['x'],
+      hideAllModels: true,
+      shownModels: ['y'],
     } })
     expect(createCodeBuddyPrefs(form).getSnapshot()).toEqual({
       showUsage: false,
@@ -121,6 +127,8 @@ describe('initial snapshot', () => {
       dangerPct: 75,
       modelOrder: ['b', 'a'],
       hiddenModels: ['x'],
+      hideAllModels: true,
+      shownModels: ['y'],
     })
   })
 
@@ -171,10 +179,20 @@ describe('normalizing a hand-edited document', () => {
 
   it('drops non-string list entries instead of defaulting the whole list', () => {
     // One bad id must not lose the arrangement around it.
-    const { form } = formOf({ initial: { modelOrder: ['a', 2, 'b', null] as never, hiddenModels: 'nope' as never } })
+    const { form } = formOf({ initial: {
+      modelOrder: ['a', 2, 'b', null] as never,
+      hiddenModels: 'nope' as never,
+      shownModels: ['y', 7] as never,
+    } })
     const prefs = createCodeBuddyPrefs(form)
     expect(prefs.getSnapshot().modelOrder).toEqual(['a', 'b'])
     expect(prefs.getSnapshot().hiddenModels).toEqual([])
+    expect(prefs.getSnapshot().shownModels).toEqual(['y'])
+  })
+
+  it('defaults a non-boolean hide-all flag', () => {
+    const { form } = formOf({ initial: { hideAllModels: 'yes' as never } })
+    expect(createCodeBuddyPrefs(form).getSnapshot().hideAllModels).toBe(false)
   })
 })
 
@@ -284,7 +302,7 @@ describe('optimistic writes', () => {
     const prefs = createCodeBuddyPrefs(form)
 
     prefs.setModelOrder(['b', 'a'])
-    prefs.setHiddenModels(['x'])
+    prefs.setModelHidden('x', true)
     expect(prefs.getSnapshot().modelOrder).toEqual(['b', 'a'])
     expect(prefs.getSnapshot().hiddenModels).toEqual(['x'])
     expect(writes[0]).toEqual({ op: 'set', field: MODEL_ORDER_FIELD, value: ['b', 'a'] })
@@ -297,8 +315,9 @@ describe('optimistic writes', () => {
     const prefs = createCodeBuddyPrefs(form)
 
     prefs.setModelOrder([])
-    prefs.setHiddenModels([])
+    prefs.setModelHidden('x', false)
     expect(prefs.getSnapshot().modelOrder).toEqual([])
+    expect(prefs.getSnapshot().hiddenModels).toEqual([])
     expect(writes[0]).toEqual({ op: 'unset', field: MODEL_ORDER_FIELD })
     expect(writes[1]).toEqual({ op: 'unset', field: HIDDEN_MODELS_FIELD })
     await flush()
@@ -322,20 +341,29 @@ describe('optimistic writes', () => {
     await flush()
   })
 
-  it('resets both model preferences in one atomic write', async () => {
-    const { form, writes } = formOf({ initial: { modelOrder: ['b'], hiddenModels: ['x'] } })
+  it('resets every model preference in one atomic write', async () => {
+    const { form, writes } = formOf({ initial: {
+      modelOrder: ['b'],
+      hiddenModels: ['x'],
+      hideAllModels: true,
+      shownModels: ['y'],
+    } })
     const prefs = createCodeBuddyPrefs(form)
 
     prefs.resetModelPrefs()
     expect(prefs.getSnapshot().modelOrder).toEqual([])
     expect(prefs.getSnapshot().hiddenModels).toEqual([])
-    // One mutation, so two clears cannot settle apart.
+    expect(prefs.getSnapshot().hideAllModels).toBe(false)
+    expect(prefs.getSnapshot().shownModels).toEqual([])
+    // One mutation, so the clears cannot settle apart.
     expect(writes).toHaveLength(1)
     expect(writes[0]).toMatchObject({
       op: 'mutate',
       ops: [
         { op: 'unset', path: [MODEL_ORDER_FIELD] },
         { op: 'unset', path: [HIDDEN_MODELS_FIELD] },
+        { op: 'unset', path: [HIDE_ALL_MODELS_FIELD] },
+        { op: 'unset', path: [SHOWN_MODELS_FIELD] },
       ],
     })
     await flush()
@@ -344,6 +372,133 @@ describe('optimistic writes', () => {
   it('skips the reset when nothing is overridden', async () => {
     const { form, writes } = formOf({ initial: { modelOrder: [], hiddenModels: [] } })
     createCodeBuddyPrefs(form).resetModelPrefs()
+    expect(writes).toEqual([])
+    await flush()
+  })
+
+  it('resets a hide-all override that carries no list at all', async () => {
+    // The blanket flag alone is an override, however empty the lists look.
+    const { form, writes } = formOf({ initial: { hideAllModels: true } })
+    createCodeBuddyPrefs(form).resetModelPrefs()
+    expect(writes).toHaveLength(1)
+    await flush()
+  })
+})
+
+describe('showing every model', () => {
+  it('clears every visibility override in one write, keeping the order', async () => {
+    const { form, writes } = formOf({ initial: {
+      modelOrder: ['b', 'a'],
+      hiddenModels: ['x'],
+      hideAllModels: true,
+      shownModels: ['y'],
+    } })
+    const prefs = createCodeBuddyPrefs(form)
+
+    prefs.showAllModels()
+    expect(prefs.getSnapshot().hiddenModels).toEqual([])
+    expect(prefs.getSnapshot().hideAllModels).toBe(false)
+    expect(prefs.getSnapshot().shownModels).toEqual([])
+    expect(prefs.getSnapshot().modelOrder).toEqual(['b', 'a'])
+    expect(writes).toHaveLength(1)
+    expect(writes[0]).toMatchObject({
+      op: 'mutate',
+      ops: [
+        { op: 'unset', path: [HIDDEN_MODELS_FIELD] },
+        { op: 'unset', path: [HIDE_ALL_MODELS_FIELD] },
+        { op: 'unset', path: [SHOWN_MODELS_FIELD] },
+      ],
+    })
+    await flush()
+  })
+
+  it('skips the write when nothing is hidden', async () => {
+    const { form, writes } = formOf({ initial: { modelOrder: ['b'] } })
+    createCodeBuddyPrefs(form).showAllModels()
+    expect(writes).toEqual([])
+    await flush()
+  })
+})
+
+describe('hiding every model', () => {
+  it('sets the blanket flag and drops the exception list in one write', async () => {
+    const { form, writes } = formOf({ initial: { hiddenModels: ['x'], shownModels: ['y'] } })
+    const prefs = createCodeBuddyPrefs(form)
+
+    prefs.hideAllModels()
+    expect(prefs.getSnapshot().hideAllModels).toBe(true)
+    expect(prefs.getSnapshot().shownModels).toEqual([])
+    // The denylist is left as stored: the flag decides, so no id needs naming.
+    expect(prefs.getSnapshot().hiddenModels).toEqual(['x'])
+    expect(writes).toHaveLength(1)
+    expect(writes[0]).toMatchObject({
+      op: 'mutate',
+      ops: [
+        { op: 'set', path: [HIDE_ALL_MODELS_FIELD], value: true },
+        { op: 'unset', path: [SHOWN_MODELS_FIELD] },
+      ],
+    })
+    await flush()
+  })
+
+  it('skips the write when every model is already hidden', async () => {
+    const { form, writes } = formOf({ initial: { hideAllModels: true } })
+    createCodeBuddyPrefs(form).hideAllModels()
+    expect(writes).toEqual([])
+    await flush()
+  })
+
+  it('keeps the blanket flag when one model is shown again', async () => {
+    const { form, writes } = formOf({ initial: { hideAllModels: true } })
+    const prefs = createCodeBuddyPrefs(form)
+
+    prefs.setModelHidden('a', false)
+    // The flag stands, so a model the catalog adds later stays hidden.
+    expect(prefs.getSnapshot().hideAllModels).toBe(true)
+    expect(prefs.getSnapshot().shownModels).toEqual(['a'])
+    expect(writes[0]).toEqual({ op: 'set', field: SHOWN_MODELS_FIELD, value: ['a'] })
+    await flush()
+  })
+
+  it('drops the exception when a shown model is hidden again', async () => {
+    const { form, writes } = formOf({ initial: { hideAllModels: true, shownModels: ['a', 'b'] } })
+    const prefs = createCodeBuddyPrefs(form)
+
+    prefs.setModelHidden('a', true)
+    expect(prefs.getSnapshot().shownModels).toEqual(['b'])
+    expect(writes[0]).toEqual({ op: 'set', field: SHOWN_MODELS_FIELD, value: ['b'] })
+    await flush()
+  })
+
+  it('unsets the exception list once the last exception is gone', async () => {
+    const { form, writes } = formOf({ initial: { hideAllModels: true, shownModels: ['a'] } })
+    const prefs = createCodeBuddyPrefs(form)
+
+    prefs.setModelHidden('a', true)
+    expect(prefs.getSnapshot().shownModels).toEqual([])
+    expect(writes[0]).toEqual({ op: 'unset', field: SHOWN_MODELS_FIELD })
+    await flush()
+  })
+
+  it('edits the denylist while the blanket flag is off', async () => {
+    const { form, writes } = formOf({ initial: {} })
+    const prefs = createCodeBuddyPrefs(form)
+
+    prefs.setModelHidden('a', true)
+    expect(prefs.getSnapshot().hiddenModels).toEqual(['a'])
+    prefs.setModelHidden('a', false)
+    expect(prefs.getSnapshot().hiddenModels).toEqual([])
+    // The second clear empties the list, so it unsets rather than pinning `[]`.
+    expect(writes[1]).toEqual({ op: 'unset', field: HIDDEN_MODELS_FIELD })
+    await flush()
+  })
+
+  it('skips a per-model write that changes nothing', async () => {
+    const { form, writes } = formOf({ initial: { hiddenModels: ['a'] } })
+    const prefs = createCodeBuddyPrefs(form)
+
+    prefs.setModelHidden('a', true)
+    prefs.setModelHidden('b', false)
     expect(writes).toEqual([])
     await flush()
   })
@@ -356,7 +511,15 @@ describe('adopting Host snapshots', () => {
     const listener = vi.fn()
     prefs.subscribe(listener)
 
-    publish({ value: { showUsage: false, customLimitUnit: 'credit', dangerPct: 90, modelOrder: [], hiddenModels: [] } })
+    publish({ value: {
+      showUsage: false,
+      customLimitUnit: 'credit',
+      dangerPct: 90,
+      modelOrder: [],
+      hiddenModels: [],
+      hideAllModels: false,
+      shownModels: [],
+    } })
     expect(prefs.getSnapshot().showUsage).toBe(false)
     expect(listener).toHaveBeenCalledTimes(1)
   })

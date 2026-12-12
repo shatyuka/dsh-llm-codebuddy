@@ -10,9 +10,8 @@
  * @module dsh-llm-codebuddy/model-select
  */
 
-import type { Key, ReactElement } from 'react'
+import type { ComponentType, Key, ReactElement, ReactNode } from 'react'
 import { createElement as h, Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
-import { createPortal } from 'react-dom'
 import {
   IconCheckOutlineRegular,
   IconChevronDownOutlineRegular,
@@ -24,22 +23,44 @@ import {
   MenuGroup,
   MenuSurface,
   observeStickyMenuGroups,
-  rankByName,
   StateDot,
   Tag,
   Toast,
   Tooltip,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
 import type { ModelLabelOwner, ModelSelectInjected } from '@deepseek-ai/dsh-client-ui-model-selection/client'
-import type { Translate, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
+import type { Translate, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { CODEBUDDY_PROVIDER } from '../constants.js'
-import { ModelLabelOutlet, ModelOptionsOutlet } from './label-outlet.js'
+import { ModelChildOutlet, ModelLabelOutlet, OPTIONS_SLOT, PANE_SLOT } from './label-outlet.js'
 import type { LabelSlotFace } from './label-outlet.js'
 import { badgesOf, creditsOf, rowRate } from './model-badges.js'
-import { orderModelsById } from './model-order.js'
+import { isModelHidden, orderModelsById } from './model-order.js'
 import { useCodeBuddyPrefs } from './prefs.js'
 import type { CodeBuddyPrefs } from './prefs.js'
 import type { CodeBuddyModelEntry } from '../protocol.js'
+
+/**
+ * Which pane the dropdown shows: the root menu, one drilled-in list, or a
+ * plugin-owned detail pane reached through `conversation.input.model.options`.
+ *
+ * A shadowing seat cannot declare the `options` / `pane` children (the slot core
+ * rejects a duplicate declaration), so it gets no `renderSlot`; `ModelChildOutlet`
+ * renders both cells over the public registry surface instead, which is what
+ * makes `openPane` below resolve to a real pane.
+ */
+type Pane =
+  | { kind: 'root' }
+  | { kind: 'model' }
+  | { kind: 'effort' }
+  | { kind: 'detail', pane: { key: string, title: string } }
+
+/** Any pane reached by drilling from the root menu. */
+type DrilledPane = Exclude<Pane, { kind: 'root' }>
+
+const ROOT_PANE: Pane = { kind: 'root' }
+const MODEL_PANE: DrilledPane = { kind: 'model' }
+const EFFORT_PANE: DrilledPane = { kind: 'effort' }
 
 /**
  * Translate function over the official `model` locale namespace, registered
@@ -201,6 +222,8 @@ export function CodeBuddyModelSelect({
   t,
   prefs,
   labelSlot,
+  useMobile,
+  useDocumentPortal,
   // Session standard shares the label contributors expect (sessionId and the
   // Session hooks), forwarded untouched to the shadowed label slot.
   ...standard
@@ -210,6 +233,8 @@ export function CodeBuddyModelSelect({
   t: ModelSelectT
   prefs: CodeBuddyPrefs
   labelSlot: LabelSlotFace
+  useMobile: () => boolean
+  useDocumentPortal: () => ComponentType<{ children?: ReactNode }>
 } & ModelDirectoryFace): ReactElement | null {
   const state = useSyncExternalStore(
     (fn) => directory.subscribe(fn),
@@ -218,13 +243,15 @@ export function CodeBuddyModelSelect({
     // with the client one (the directory snapshot is safe on the server).
     () => directory.getSnapshot(),
   )
+  const mobile = useMobile()
+  const Portal = useDocumentPortal()
   const [open, setOpen] = useState(false)
-  const [pane, setPane] = useState<'root' | 'model' | 'effort'>('root')
+  const [pane, setPane] = useState<Pane>(ROOT_PANE)
   const [query, setQuery] = useState('')
   const [highlightedIndex, setHighlightedIndex] = useState<number | null>(null)
   const [selectionFocus, setSelectionFocus] = useState(false)
   const lastActionRef = useRef<'load' | 'select'>('load')
-  const [toast, setToast] = useState<{ text: string } | null>(null)
+  const [toast, setToast] = useState<{ seq: number; text: string } | null>(null)
   const toastSeq = useRef(0)
   const rootRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -234,7 +261,7 @@ export function CodeBuddyModelSelect({
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([])
   const id = useId()
   const anchorStyle: CSSProperties & Record<'--cbms-anchor', string> = {
-    '--cbms-anchor': `--cbms-model-${id.replaceAll(':', '')}`,
+    '--cbms-anchor': `--cbms-model-${id.replace(/[^\w-]/g, '')}`,
   }
 
   // The account route shows its localized name, not the catalog's.
@@ -280,8 +307,11 @@ export function CodeBuddyModelSelect({
   // Durable arrangement of this provider's rows, owned by the settings page.
   // The seat re-renders as the arrangement changes, so an edit while the menu
   // is open lands immediately.
-  const { modelOrder, hiddenModels } = useCodeBuddyPrefs(prefs)
-  const hiddenIds = useMemo(() => new Set<string>(hiddenModels), [hiddenModels])
+  const { modelOrder, hiddenModels, hideAllModels, shownModels } = useCodeBuddyPrefs(prefs)
+  const visibility = useMemo(
+    () => ({ hiddenModels, hideAllModels, shownModels }),
+    [hiddenModels, hideAllModels, shownModels],
+  )
 
   // The menu's view of each group: the CodeBuddy group follows the persisted
   // order and drops hidden ids, so they disappear from search as well; other
@@ -291,9 +321,9 @@ export function CodeBuddyModelSelect({
   const displayGroups = useMemo(() => groups.map((group) => group.id === CODEBUDDY_PROVIDER
     ? {
       ...group,
-      models: orderModelsById(group.models, modelOrder).filter((model) => !hiddenIds.has(model.id)),
+      models: orderModelsById(group.models, modelOrder).filter((model) => !isModelHidden(model.id, visibility)),
     }
-    : group), [groups, modelOrder, hiddenIds])
+    : group), [groups, modelOrder, visibility])
 
   // Identity of the rows the shared directory currently advertises, including
   // the name and harness description (the credit multiplier) so a display-fact
@@ -322,9 +352,20 @@ export function CodeBuddyModelSelect({
     [displayGroups],
   )
   const showSearch = visibleCount > 4
-  const filteredGroups = useMemo(() => displayGroups
-    .map((group) => ({ ...group, models: rankByName(group.models, showSearch ? query.trim() : '') }))
-    .filter((group) => group.models.length > 0), [displayGroups, query, showSearch])
+  // One index per group, so a keystroke never re-reads the catalog.
+  const groupIndexes = useMemo(
+    () => displayGroups.map((group) => ({
+      group,
+      index: new TextSearchIndex(group.models, (model) => ({
+        fuzzy: [model.name, model.id],
+        substring: [model.description],
+      })),
+    })),
+    [displayGroups],
+  )
+  const filteredGroups = useMemo(() => groupIndexes
+    .map(({ group, index }) => ({ ...group, models: index.search(showSearch ? query.trim() : '') }))
+    .filter((group) => group.models.length > 0), [groupIndexes, query, showSearch])
   const visibleModels = useMemo(
     () => filteredGroups.flatMap((group) => group.models.map((model) => ({ provider: group.id, model: model.id }))),
     [filteredGroups],
@@ -358,8 +399,13 @@ export function CodeBuddyModelSelect({
       if (event.target instanceof Node && menuRef.current?.contains(event.target) === true) return
       setOpen(false)
     }
+    // WebKit touch taps on non-clickable areas dispatch pointerdown without mousedown.
+    document.addEventListener('pointerdown', closeOutside)
     document.addEventListener('mousedown', closeOutside)
-    return () => { document.removeEventListener('mousedown', closeOutside) }
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside)
+      document.removeEventListener('mousedown', closeOutside)
+    }
   }, [open])
 
   // Do not inherit a stale filter.
@@ -377,27 +423,32 @@ export function CodeBuddyModelSelect({
       ?? triggerRef.current
 
   // Focus intent for the next pane render: "drill" focuses the pane's checked
-  // (or first enabled) row; "model"/"effort" return focus to that root cell.
-  const paneFocus = useRef<'drill' | 'model' | 'effort' | null>(null)
+  // (or first enabled) row; a drilled pane returns focus to its root cell.
+  const paneFocus = useRef<'drill' | DrilledPane | null>(null)
   const previousShowSearch = useRef(showSearch)
   useEffect(() => {
     const changedSearchMode = previousShowSearch.current !== showSearch
     previousShowSearch.current = showSearch
-    const intent = paneFocus.current ?? (changedSearchMode && pane === 'model' ? 'drill' : null)
+    const intent = paneFocus.current ?? (changedSearchMode && pane.kind === 'model' ? 'drill' : null)
     paneFocus.current = null
     if (!open || intent === null) return
     if (intent === 'drill') {
-      if (pane === 'model' && showSearch) {
+      if (pane.kind === 'detail') {
+        // A detail pane places its own initial focus (autoFocus commits before
+        // this effect); taking it back would undo the contributor's own choice.
+        return
+      }
+      if (pane.kind === 'model' && showSearch && !mobile) {
         searchRef.current?.focus()
         return
       }
       initialRow()?.focus()
       return
     }
-    const cell = itemRefs.current[intent === 'effort' ? 1 : 0]
+    const cell = itemRefs.current[intent.kind === 'effort' ? 1 : 0]
     if (cell !== undefined && cell !== null && !cell.disabled) cell.focus()
     else triggerRef.current?.focus()
-  }, [open, pane, showSearch])
+  }, [open, pane, showSearch, mobile])
 
   useEffect(() => {
     const viewport = groupsRef.current
@@ -406,7 +457,7 @@ export function CodeBuddyModelSelect({
   }, [available, open, pane, filteredGroups])
 
   useLayoutEffect(() => {
-    if (open && pane === 'model' && activeModelIndex >= 0) {
+    if (open && pane.kind === 'model' && activeModelIndex >= 0) {
       itemRefs.current[activeModelIndex]?.scrollIntoView({ block: 'nearest' })
     }
   }, [open, pane, activeModelIndex, visibleModels])
@@ -423,7 +474,7 @@ export function CodeBuddyModelSelect({
     setQuery('')
     setHighlightedIndex(null)
     if (currentChoice === undefined) paneFocus.current = 'drill'
-    setPane(currentChoice === undefined ? 'model' : 'root')
+    setPane(currentChoice === undefined ? MODEL_PANE : ROOT_PANE)
     setOpen(true)
     reload()
   }
@@ -433,7 +484,7 @@ export function CodeBuddyModelSelect({
   }
   const close = (restoreFocus = false): void => {
     setOpen(false)
-    setPane('root')
+    setPane(ROOT_PANE)
     if (restoreFocus) queueMicrotask(() => { triggerRef.current?.focus() })
   }
   const closeAfterSelection = (): void => {
@@ -441,21 +492,21 @@ export function CodeBuddyModelSelect({
     close(true)
   }
   /** Enter a drilled pane, focusing its checked (or first enabled) row. */
-  const drill = (next: 'model' | 'effort'): void => {
+  const drill = (next: DrilledPane): void => {
     setQuery('')
     setHighlightedIndex(null)
     paneFocus.current = 'drill'
     setPane(next)
   }
   /** Leave a drilled pane for the root one, handing the keyboard back to its cell. */
-  const back = (from: 'model' | 'effort'): void => {
+  const back = (from: DrilledPane): void => {
     paneFocus.current = from
-    setPane('root')
+    setPane(ROOT_PANE)
   }
   /**
-   * The owner share every `options` contributor receives, as the official seat
-   * builds it. The agent-team switch reads `locked`, dismisses the menu, and
-   * reports a failed save through `reportFailure`.
+   * The owner share the `options` and `pane` contributors receive, as the
+   * official seat builds it. `openPane` is what makes a plugin's settings pane
+   * reachable: the agent-team row calls it with the key it registered under.
    */
   const controls = {
     locked: locked || busy,
@@ -464,7 +515,7 @@ export function CodeBuddyModelSelect({
       triggerRef.current?.focus()
     },
     reportFailure: (message: string): void => {
-      setToast({ text: message })
+      setToast({ seq: ++toastSeq.current, text: message })
     },
   }
   const moveFocus = (offset: number): void => {
@@ -477,12 +528,13 @@ export function CodeBuddyModelSelect({
     if (event.nativeEvent.isComposing) return
     if (event.key === 'Escape' && open) {
       event.preventDefault()
-      if (pane !== 'root' && currentChoice !== undefined) back(pane)
+      // Escape backs out of a drilled pane first, then closes.
+      if (pane.kind === 'detail' || (pane.kind !== 'root' && currentChoice !== undefined)) back(pane)
       else close(true)
       return
     }
     if (!open) return
-    if (pane === 'model' && showSearch && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+    if (pane.kind === 'model' && showSearch && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
       event.preventDefault()
       if (!busy && visibleModels.length > 0) {
         setHighlightedIndex((activeModelIndex + (event.key === 'ArrowDown' ? 1 : -1) + visibleModels.length) % visibleModels.length)
@@ -490,7 +542,7 @@ export function CodeBuddyModelSelect({
       }
       return
     }
-    if (pane === 'model' && showSearch && event.target instanceof HTMLInputElement
+    if (pane.kind === 'model' && showSearch && event.target instanceof HTMLInputElement
       && (event.key === 'Enter' || (event.key === 'Tab' && !event.shiftKey))) {
       if (event.key === 'Tab' && visibleModels.length === 0) return
       event.preventDefault()
@@ -501,7 +553,7 @@ export function CodeBuddyModelSelect({
     if (event.key === 'Tab') {
       if (event.shiftKey) {
         event.preventDefault()
-        if (pane !== 'root' && currentChoice !== undefined) back(pane)
+        if (pane.kind !== 'root' && currentChoice !== undefined) back(pane)
         else close(true)
         return
       }
@@ -515,7 +567,7 @@ export function CodeBuddyModelSelect({
       }
       if (focused !== triggerRef.current) return
       event.preventDefault()
-      if (pane === 'model' && showSearch) {
+      if (pane.kind === 'model' && showSearch) {
         setHighlightedIndex(null)
         searchRef.current?.focus()
         return
@@ -529,6 +581,9 @@ export function CodeBuddyModelSelect({
     }
   }
   const onBlur = (event: React.FocusEvent): void => {
+    // Clicking a detail pane's explanation text clears focus without leaving
+    // its page, which must not close the menu.
+    if (pane.kind === 'detail' && event.relatedTarget === null) return
     if (event.relatedTarget instanceof Node
       && (rootRef.current?.contains(event.relatedTarget) === true || menuRef.current?.contains(event.relatedTarget) === true)) return
     close()
@@ -543,6 +598,7 @@ export function CodeBuddyModelSelect({
     const { error } = result
     toastSeq.current += 1
     setToast({
+      seq: toastSeq.current,
       text: error.code === 'session/writer-held'
         ? t('error.sessionInUse')
         : t('error.action', { message: `${error.code}: ${error.message}` }),
@@ -597,8 +653,15 @@ export function CodeBuddyModelSelect({
     onBlur,
     // A row press must not blur the trigger before its click lands: the menu
     // is portaled, so without this the root's blur handler would close it.
+    // Pressing non-focusable card content (a provider heading, padding, status
+    // text) would move focus to the body and close the card through onBlur.
+    // A text target has no `closest`, so it matches neither test.
     onMouseDown: (event: React.MouseEvent) => {
-      if (event.target instanceof Element && event.target.closest('button') !== null) event.preventDefault()
+      const target = event.target as Partial<Element>
+      if (target.closest?.('button') != null
+        || (menuRef.current?.contains(event.target as Node) === true
+          && target.closest?.('a[href], input, select, textarea, [role="button"], [contenteditable], [tabindex]') === null)
+      ) event.preventDefault()
     },
   },
     h('button', {
@@ -628,19 +691,19 @@ export function CodeBuddyModelSelect({
       effortLabel !== undefined ? h('span', { className: 'cbms-triggerEffort' }, effortLabel) : null,
       h(IconChevronDownOutlineRegular, { className: `cbms-chevron${open ? ' cbms-chevronOpen' : ''}` }),
     ),
-    open ? createPortal(h(MenuSurface, {
+    open ? h(Portal, null, h(MenuSurface, {
       ref: menuRef,
       id: `${id}-menu`,
-      className: 'cbms-menu',
+      className: `cbms-menu${pane.kind === 'root' ? ' cbms-settingsMenu' : ''}`,
       style: anchorStyle,
-      role: pane === 'model' ? 'group' : 'menu',
+      role: pane.kind === 'model' ? 'group' : 'menu',
       'aria-label': t('menu.aria'),
       'aria-busy': state.status === 'loading' || busy,
     },
-      pane === 'root' ? h(Fragment, null,
+      pane.kind === 'root' ? h(Fragment, null,
         h('button', {
           ref: itemRef(), type: 'button', role: 'menuitem', className: 'cbms-cell',
-          onClick: () => { drill('model') },
+          onClick: () => { drill(MODEL_PANE) },
         },
           h('span', { className: 'cbms-cellLabel' }, t('menu.model')),
           h('span', { className: 'cbms-cellValue' },
@@ -651,7 +714,7 @@ export function CodeBuddyModelSelect({
         ),
         reasoning !== undefined ? h('button', {
           ref: itemRef(), type: 'button', role: 'menuitem', className: 'cbms-cell',
-          onClick: () => { drill('effort') },
+          onClick: () => { drill(EFFORT_PANE) },
         },
           h('span', { className: 'cbms-cellLabel' }, t('menu.effort')),
           h('span', { className: 'cbms-cellValue' }, effortLabel),
@@ -659,13 +722,17 @@ export function CodeBuddyModelSelect({
         ) : null,
         // Host-contributed rows after the model and effort cells, as the
         // official seat appends them.
-        h(ModelOptionsOutlet, {
+        h(ModelChildOutlet, {
           face: labelSlot,
-          owner: controls,
+          slot: OPTIONS_SLOT,
+          owner: {
+            ...controls,
+            openPane: (target: { key: string, title: string }): void => { drill({ kind: 'detail', pane: target }) },
+          },
           standard: standard as unknown as Record<string, unknown>,
         }),
       ) : null,
-      pane === 'model' ? h(Fragment, null,
+      pane.kind === 'model' ? h(Fragment, null,
         showSearch ? h('div', { className: 'cbms-searchRow' },
           h(Input, {
             ref: searchRef,
@@ -773,9 +840,10 @@ export function CodeBuddyModelSelect({
         state.status === 'ready' && filteredGroups.length === 0 ? h('div', {
           className: 'cbms-empty',
           role: 'status',
-        }, t(choices.length === 0 ? 'empty.models' : 'search.empty')) : null,
+          // Nothing visible at all reads as "none available", not a search miss.
+        }, t(visibleCount === 0 ? 'empty.models' : 'search.empty')) : null,
       ) : null,
-      pane === 'effort' ? h(Fragment, null,
+      pane.kind === 'effort' ? h(Fragment, null,
         state.error !== null && lastActionRef.current === 'load' ? h('div', { className: 'cbms-error' },
           h('span', null, t('error.action', { message: state.error })),
           h('button', { type: 'button', className: 'cbms-retry', onClick: reload }, t('action.reload')),
@@ -805,9 +873,21 @@ export function CodeBuddyModelSelect({
           )
         }),
       ) : null,
-    ), document.body) : null,
+      // A plugin-owned detail pane, in the same scroll container the model and
+      // effort panes use. An unclaimed key renders nothing, so the menu is never
+      // left on a blank pane.
+      pane.kind === 'detail' ? h('div', { className: 'cbms-groups scrollable' },
+        h(ModelChildOutlet, {
+          face: labelSlot,
+          slot: PANE_SLOT,
+          entryKey: pane.pane.key,
+          owner: controls,
+          standard: standard as unknown as Record<string, unknown>,
+        }),
+      ) : null,
+    )) : null,
     toast !== null ? h(Toast, {
-      key: toastSeq.current,
+      key: toast.seq,
       text: toast.text,
       icon: h(IconWarningOutlineRegular, null),
       // Anchored to the composer card, as the official seat's toasts are.
@@ -817,58 +897,4 @@ export function CodeBuddyModelSelect({
   )
 }
 
-/** Scoped CSS for the seat, mirroring the official ModelSelect geometry. */
-export const MODEL_SELECT_CSS = `
-.cbms-root{min-width:0;position:relative}
-.cbms-trigger{anchor-name:var(--cbms-anchor);min-width:0;max-width:min(360px,45cqw);height:28px;color:var(--dsw-alias-label-secondary);cursor:pointer;background:0 0;border:none;border-radius:24px;outline:none;align-items:center;gap:4px;padding:0 4px 0 8px;font-size:13px;font-weight:500;line-height:20px;display:flex}
-.cbms-trigger:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}
-.cbms-trigger:focus-visible:not([data-selection-focus]){box-shadow:0 0 0 2px var(--dsw-alias-border-l3)}
-.cbms-trigger:disabled{color:var(--dsw-alias-label-dimmed);cursor:default}
-.cbms-triggerLabel{text-overflow:ellipsis;white-space:nowrap;min-width:0;overflow:hidden}
-.cbms-badgedName{vertical-align:baseline;align-items:center;gap:4px;max-width:100%;white-space:nowrap;display:inline-flex}
-.cbms-badgedNameText{text-overflow:ellipsis;min-width:0;overflow:hidden}
-.cbms-badge{flex:none}
-.cbms-triggerEffort{text-overflow:ellipsis;white-space:nowrap;min-width:0;color:var(--dsw-alias-label-caption);flex-shrink:1000;overflow:hidden}
-.cbms-triggerIcon{display:var(--dsh-composer-model-icon-display,none);flex:none}
-.cbms-triggerLabel,.cbms-triggerEffort{display:var(--dsh-composer-model-text-display,block)}
-.cbms-chevron{color:var(--dsw-alias-label-caption);flex:none;transition:transform .12s}
-.cbms-chevronOpen{transform:rotate(180deg)}
-.cbms-menu{z-index:1100;--dsw-elevation-stroke-color:var(--dsw-alias-border-l1);box-sizing:border-box;position:fixed;position-anchor:var(--cbms-anchor);top:max(12px,var(--dsh-frame-overlay-top,12px));left:12px;right:anchor(right);bottom:calc(anchor(top) + 8px);align-self:safe end;justify-self:safe end;margin:0;width:fit-content;height:fit-content;min-width:min(300px,100vw - 24px);max-width:min(460px,100vw - 24px);max-height:min(360px,100dvh - 96px);box-shadow:var(--dsw-elevation-prominent);color:var(--dsw-alias-label-primary);--dsh-scrollbar-thumb:var(--dsw-alias-scrollbar-bg-l2);--dsh-scrollbar-thumb-hover:var(--dsw-alias-scrollbar-hover-l2);border:0;border-radius:16px;flex-direction:column;padding:3px;display:flex;overflow:hidden}
-.cbms-status,.cbms-empty{color:var(--dsw-alias-label-tertiary);padding:8px;font-size:12px;line-height:18px}
-.cbms-error,.cbms-warning{background:var(--dsw-alias-interactive-bg-hover-danger);color:var(--dsw-alias-state-error-primary);border-radius:7px;justify-content:space-between;align-items:flex-start;gap:6px;margin-bottom:3px;padding:6px 7px;font-size:11px;line-height:16px;display:flex}
-.cbms-warning{background:var(--dsw-alias-bg-module-platform);color:var(--dsw-alias-state-warn-label)}
-.cbms-retry{color:inherit;font:inherit;cursor:pointer;background:0 0;border:none;flex:none;padding:0;font-weight:600}
-.cbms-searchRow{flex-shrink:0;margin:2px 0 3px;position:relative}
-.cbms-searchRow .cbms-search{border-radius:8px;background:0 0;border:0 solid #0000;height:auto;padding:5px 7px;display:flex}
-.cbms-searchRow .cbms-searchWithQuery{padding-right:34px}
-.cbms-searchClear{width:24px;height:24px;color:var(--dsw-alias-label-secondary);cursor:pointer;background:0 0;border:none;border-radius:50%;justify-content:center;align-items:center;padding:0;display:inline-flex;position:absolute;top:50%;right:4px;transform:translateY(-50%)}
-.cbms-searchClear:hover,.cbms-searchClear:focus-visible{background:var(--dsw-alias-interactive-bg-hover);outline:none}
-.cbms-searchRow .cbms-search:focus-within{border-color:#0000}
-.cbms-searchRow .cbms-search input{padding:0;font-size:12px;line-height:normal}
-.cbms-searchRow .cbms-search input::placeholder{color:var(--dsw-alias-label-caption)}
-.cbms-groups{min-height:0;overflow-y:auto}
-.cbms-option{box-sizing:border-box;width:auto;min-width:100%;min-height:34px;color:inherit;text-align:left;cursor:pointer;background:0 0;border:none;border-radius:8px;outline:none;align-items:center;gap:6px;padding:5px 7px;display:flex}
-.cbms-option:not(.cbms-modelOption):hover:not(:disabled),.cbms-option:focus-visible,.cbms-optionActive:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}
-.cbms-selected{background:0 0}
-.cbms-option:disabled{color:var(--dsw-alias-label-dimmed);cursor:default}
-.cbms-optionCopy{align-items:center;gap:6px;min-width:0;flex:1;display:flex}
-.cbms-modelName{color:inherit;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:500;line-height:18px;overflow:hidden}
-.cbms-tag{flex:none;border:0.5px solid;border-radius:4px;padding:0 5px;font-size:11px;line-height:16px;font-weight:400}
-.cbms-credits{color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums;white-space:nowrap;flex:none;font-size:12px;line-height:18px;font-weight:400}
-.cbms-creditsFree{color:var(--dsw-alias-state-success-primary)}
-.cbms-creditsPromo{color:var(--dsw-alias-state-business-primary)}
-.cbms-check{color:var(--dsw-alias-label-primary);flex:0 0 14px;place-items:center;display:grid}
-.cbms-check svg{width:14px;height:14px}
-.cbms-cell{box-sizing:border-box;width:auto;min-width:100%;height:34px;color:var(--dsw-alias-label-primary);cursor:pointer;text-align:left;background:0 0;border:none;border-radius:8px;align-items:center;gap:6px;padding:0 8px;font-size:13px;line-height:20px;display:flex}
-.cbms-cell:hover{background:var(--dsw-alias-interactive-bg-hover)}
-.cbms-cellLabel{white-space:nowrap;flex:none}
-.cbms-cellValue{text-overflow:ellipsis;white-space:nowrap;text-align:right;min-width:0;color:var(--dsw-alias-label-tertiary);flex:auto;overflow:hidden}
-.cbms-cellChevron{width:12px;height:12px;color:var(--dsw-alias-label-tertiary);flex:none}
-.cbms-tip{color:inherit;max-width:480px;flex-direction:column;gap:4px;display:flex}
-.cbms-tipNameRow{align-items:baseline;gap:8px;min-width:0;display:flex;white-space:nowrap;overflow:hidden}
-.cbms-tipName{font-weight:500;text-overflow:ellipsis;flex:0 1 auto;overflow:hidden}
-.cbms-tipId{opacity:.65;font-size:12px;text-overflow:ellipsis;flex:0 1 auto;overflow:hidden}
-.cbms-tipTags{flex-wrap:wrap;gap:4px;display:flex;max-width:280px}
-.cbms-tipDesc{opacity:.85;font-size:12px;line-height:18px;max-width:280px}
-.cbms-tipPromo{opacity:.85;font-size:12px;line-height:18px;border-top:1px solid color-mix(in srgb, currentColor 25%, transparent);padding-top:6px;max-width:280px}
-`
+export { MODEL_SELECT_CSS } from './model-select-css.js'
