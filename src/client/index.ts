@@ -21,7 +21,9 @@ import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-model-selection/client'
-import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
+// Type-only: the `useMobile` standard prop merge.
+import type {} from '@deepseek-ai/dsh-client-ui-responsive/client'
+import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import { useState, useEffect, useCallback, useRef, useMemo, createElement as h, Fragment, type ChangeEvent, type HTMLAttributes, type PointerEvent, type ReactElement } from 'react'
 import {
@@ -32,14 +34,14 @@ import {
   Switch,
   IconChevronDownOutlineMedium,
   IconChevronUpOutlineMedium,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { CodeBuddyModelSelect, MODEL_SELECT_CSS } from './model-select.js'
-import type { ModelSelectT } from './model-select.js'
+import { MODEL_SEAT_SLOT_OPTIONS, modelSelectable } from './model-seat.js'
 import { bindCodeBuddyRpc } from './bind.js'
 import type { CodeBuddyRpc } from './bind.js'
 import type { LabelSlotFace } from './label-outlet.js'
 import { badgesOf, creditsOf, rowRate } from './model-badges.js'
-import { moveModelId, orderModelsById, placeModelAt } from './model-order.js'
+import { isAllModelsShown, isModelHidden, moveModelId, orderModelsById, placeModelAt } from './model-order.js'
 import { createCodeBuddyPrefs, useCodeBuddyPrefs, usePersistentPrefs } from './prefs.js'
 import type { CodeBuddyPrefs } from './prefs.js'
 import {
@@ -868,7 +870,7 @@ function ModelPrefs({ rpc, t, prefs, signedIn }: {
   prefs: CodeBuddyPrefs
   signedIn: boolean
 }): ReactElement {
-  const { modelOrder, hiddenModels } = useCodeBuddyPrefs(prefs)
+  const { modelOrder, hiddenModels, hideAllModels, shownModels } = useCodeBuddyPrefs(prefs)
   const [models, setModels] = useState<readonly CodeBuddyModelEntry[] | undefined>(undefined)
   const [loadError, setLoadError] = useState<string | undefined>(undefined)
   const [reloadSeq, setReloadSeq] = useState(0)
@@ -919,7 +921,10 @@ function ModelPrefs({ rpc, t, prefs, signedIn }: {
     const base = models === undefined ? [] : orderModelsById(models, modelOrder)
     return drag === null ? base : placeModelAt(base, drag.id, drag.toIndex)
   }, [models, modelOrder, drag])
-  const hiddenIds = useMemo(() => new Set<string>(hiddenModels), [hiddenModels])
+  const visibility = useMemo(
+    () => ({ hiddenModels, hideAllModels, shownModels }),
+    [hiddenModels, hideAllModels, shownModels],
+  )
 
   const move = (id: string, delta: number): void => {
     // Snapshot the full displayed arrangement, so a server-side addition keeps
@@ -927,9 +932,7 @@ function ModelPrefs({ rpc, t, prefs, signedIn }: {
     prefs.setModelOrder(moveModelId(arranged.map((model) => model.id), id, delta))
   }
   const setHidden = (id: string, hidden: boolean): void => {
-    prefs.setHiddenModels(hidden
-      ? [...hiddenModels, id]
-      : hiddenModels.filter((entry) => entry !== id))
+    prefs.setModelHidden(id, hidden)
   }
 
   /** Begin carrying a row from its grip: primary pointer only. */
@@ -1046,7 +1049,7 @@ function ModelPrefs({ rpc, t, prefs, signedIn }: {
   } else {
     body.push(h('div', { key: 'list', className: 'cb-modelList', role: 'list' },
       arranged.map((model, index) => {
-        const hidden = hiddenIds.has(model.id)
+        const hidden = isModelHidden(model.id, visibility)
         const dragging = drag !== null && drag.id === model.id
         const rate = rowRate(creditsOf(model), model.promotion)
         return h('div', {
@@ -1113,11 +1116,13 @@ function ModelPrefs({ rpc, t, prefs, signedIn }: {
     ))
   }
 
-  // Gated like the rows it acts on.
-  const showReset = loadError === undefined && signedIn
+  // Gated like the rows they act on.
+  const showBulk = loadError === undefined && signedIn
     && models !== undefined && models.length > 0
-  // Default is both an unarranged order AND nothing hidden.
-  const isDefault = modelOrder.length === 0 && hiddenModels.length === 0
+  // Default is no override at all.
+  const isDefault = modelOrder.length === 0 && isAllModelsShown(visibility)
+  const isAllSelected = isAllModelsShown(visibility)
+  const isNoneSelected = arranged.length > 0 && arranged.every((model) => isModelHidden(model.id, visibility))
 
   return h('div', { className: 'cb-modelPrefs' },
     h('div', { className: 'cb-modelHeader' },
@@ -1125,15 +1130,33 @@ function ModelPrefs({ rpc, t, prefs, signedIn }: {
         h('div', { className: 'cb-prefTitle' }, t('modelPrefs')),
         h('div', { className: 'cb-prefDesc' }, t('modelPrefsDesc')),
       ),
-      // One write restores both halves: catalog order and full visibility.
-      showReset ? h(Button, {
-        variant: 'ghost',
-        size: 'sm',
-        className: 'cb-modelReset',
-        title: t('modelResetHint'),
-        disabled: isDefault,
-        onClick: () => { prefs.resetModelPrefs() },
-      }, t('modelReset')) : null,
+      showBulk ? h('div', { className: 'cb-modelBulk' },
+        h(Button, {
+          variant: 'ghost',
+          size: 'sm',
+          className: 'cb-modelBulkButton',
+          title: t('modelSelectAllHint'),
+          disabled: isAllSelected,
+          onClick: () => { prefs.showAllModels() },
+        }, t('modelSelectAll')),
+        h(Button, {
+          variant: 'ghost',
+          size: 'sm',
+          className: 'cb-modelBulkButton',
+          title: t('modelSelectNoneHint'),
+          disabled: isNoneSelected,
+          onClick: () => { prefs.hideAllModels() },
+        }, t('modelSelectNone')),
+        // One write restores order and visibility together.
+        h(Button, {
+          variant: 'ghost',
+          size: 'sm',
+          className: 'cb-modelBulkButton',
+          title: t('modelResetHint'),
+          disabled: isDefault,
+          onClick: () => { prefs.resetModelPrefs() },
+        }, t('modelReset')),
+      ) : null,
     ),
     ...body,
   )
@@ -1192,6 +1215,10 @@ const DICTS = {
     'moveUpModel': '上移 {name}',
     'moveDownModel': '下移 {name}',
     'modelShowSwitch': '在菜单中显示 {name}',
+    'modelSelectAll': '全选',
+    'modelSelectAllHint': '显示全部模型，包括之后新增的模型',
+    'modelSelectNone': '全不选',
+    'modelSelectNoneHint': '隐藏全部模型，包括之后新增的模型',
     'modelReset': '恢复默认',
     'modelResetHint': '恢复默认顺序，并重新显示全部模型',
     'dragModel': '拖动调整顺序',
@@ -1244,6 +1271,10 @@ const DICTS = {
     'moveUpModel': 'Move {name} up',
     'moveDownModel': 'Move {name} down',
     'modelShowSwitch': 'Show {name} in the menu',
+    'modelSelectAll': 'Select all',
+    'modelSelectAllHint': 'Show every model, including ones added later',
+    'modelSelectNone': 'Select none',
+    'modelSelectNoneHint': 'Hide every model, including ones added later',
     'modelReset': 'Reset',
     'modelResetHint': 'Restore the default order and show every model again',
     'dragModel': 'Drag to reorder',
@@ -1264,10 +1295,7 @@ type Translate = TranslateNS<typeof NS>
 
 /**
  * Module-level service declarations. Beyond this plugin's own seats, the
- * model-selector shadow declares the ModelDirectoryResolver's dependency
- * closure: the service forwards method calls with the CALLER's context as
- * receiver, so `directoryFor` reads `sessions` / `remote` / `remote.session`
- * through this inject declaration.
+ * model-selector shadow names the services it reads from its own scope.
  */
 export const inject = [
   'slots',
@@ -1328,7 +1356,8 @@ const PREF_CSS = `
 .cb-modelCredits{color:var(--dsw-alias-label-tertiary);font-variant-numeric:tabular-nums;white-space:nowrap;flex:none;font-size:12px;line-height:18px;font-weight:400}
 .cb-modelCreditsFree{color:var(--dsw-alias-state-success-primary)}
 .cb-modelCreditsPromo{color:var(--dsw-alias-state-business-primary)}
-.cb-modelReset{flex:none;margin-top:2px;color:var(--dsw-alias-label-secondary);font-weight:400}
+.cb-modelBulk{display:flex;flex:none;gap:4px;margin-top:2px}
+.cb-modelBulkButton{color:var(--dsw-alias-label-secondary);font-weight:400}
 `
 const PREF_CSS_TAG = '@shatyuka/dsh-llm-codebuddy/pref.module.css'
 
@@ -1397,7 +1426,7 @@ export function apply(ctx: Context): void {
   // `conversation.input.model` at a lower priority value. Selection state stays
   // shared: the injected face resolves the SAME per-session ModelDirectory the
   // official seat and the /model popup read, so picking here updates both.
-  ctx.inject(['slots', 'modelDirectories', 'sessions', 'remote', 'remote.session'], (scope) => {
+  ctx.inject(['slots', 'modelDirectories', 'sessions', 'remote', 'remote.session', 'uiResponsive'], (scope) => {
     const models = scope.modelDirectories
     const sessions = scope.sessions
     const enrichedRpc = {
@@ -1406,15 +1435,12 @@ export function apply(ctx: Context): void {
         return result.ok && result.value.loggedIn ? result.value.models : undefined
       },
     }
-    // Copy comes from the official `model` namespace, keeping the shell's own
-    // wording (and any future key changes) for free.
-    const modelT: ModelSelectT = ctx.locale.bind('model')
-    // The official seat owns the `conversation.input.model.label` and `.options`
-    // declarations; a shadowing seat may not declare the same children (the slot
-    // core rejects a duplicate). The declarations survive shadowing, so read
-    // their winning contributors through the public registry surface instead.
-    // Both reads are closed over stable objects, so the outlet's uSES subscribe
-    // pairs stay referentially stable across renders.
+    // The official seat owns the `conversation.input.model.label` declaration;
+    // a shadowing seat may not declare the same child (the slot core rejects a
+    // duplicate). The declaration survives shadowing, so read its winning
+    // contributor through the public registry surface instead. Both reads are
+    // closed over stable objects, so the outlet's uSES subscribe pairs stay
+    // referentially stable across renders.
     const locale = ctx.locale
     const labelSlot: LabelSlotFace = {
       slots: {
@@ -1430,26 +1456,24 @@ export function apply(ctx: Context): void {
       },
     }
     scope.slots.inject('conversation.input.model', () => scope.slots.register({
-      name: 'conversation.input.model',
-      // Shadowing requires a lower priority than the shipped default 0.
-      priority: -1,
+      ...MODEL_SEAT_SLOT_OPTIONS,
       inject: (sessionId) => {
         const directory = models.directoryFor(sessionId)
+        const available = modelSelectable(sessions.subagentAddress(sessionId))
         return {
-          available: sessions.subagentAddress(sessionId) === undefined,
+          available,
           directory: directory.store,
-          load: () => { directory.load().catch(() => {}) },
+          load: () => { if (available) directory.load().catch(() => {}) },
           // Localizes a catalog badge the same way the official seat does.
           resolveText: text => locale.resolveText(text),
           select: (selection: { provider: string, model: string, reasoningEffort?: string }) =>
             directory.select(selection),
         }
       },
-    }, (props: Omit<Parameters<typeof CodeBuddyModelSelect>[0], 'rpc' | 't' | 'prefs' | 'labelSlot'>) =>
+    }, (props: Omit<Parameters<typeof CodeBuddyModelSelect>[0], 'rpc' | 'prefs' | 'labelSlot'>) =>
       CodeBuddyModelSelect({
         ...props,
         rpc: enrichedRpc,
-        t: modelT,
         // Same store as the settings page, so edits land live.
         prefs,
         labelSlot,

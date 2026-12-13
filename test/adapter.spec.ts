@@ -3,6 +3,7 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { ImageVariantId } from '@deepseek-ai/dsh-attachment'
+import type { ImageRequestTarget } from '@deepseek-ai/dsh-attachment'
 import type { StreamChunk } from '@deepseek-ai/dsh-llm'
 import { CodeBuddyAdapter, httpErrorCode } from '../src/adapter.js'
 import type { CodeBuddyConnectionOptions } from '../src/adapter.js'
@@ -530,7 +531,7 @@ describe('imageRequestTarget', () => {
   it('reports the same target the serializer downloads', async () => {
     // A mismatch here makes consumers budget for the source image while the
     // request carries a resized one.
-    const reads: { target: { width: number, height: number, maxBytes: number } }[] = []
+    const reads: { target: ImageRequestTarget }[] = []
     const source = { attachmentId: 'i', mediaType: 'image/png', bytes: 8_000_000, width: 1920, height: 1080 }
     vi.stubGlobal('fetch', vi.fn(async () => sseResponse([
       { choices: [{ delta: { content: 'ok' } }, { finish_reason: 'stop' }] },
@@ -573,7 +574,8 @@ describe('imageRequestTarget', () => {
     expect(adapter.imageRequestTarget('codebuddy', 'm', small as never)).toEqual({
       width: 320,
       height: 240,
-      maxBytes: 1024 * 1024,
+      maxImageBytes: 1024 * 1024,
+      imageTargetBytes: 1024 * 1024,
     })
   })
 })

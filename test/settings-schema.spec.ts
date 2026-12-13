@@ -9,9 +9,12 @@ import {
   DANGER_PCT_MIN,
   DEFAULT_CREDIT_UNIT,
   DEFAULT_DANGER_PCT,
+  DEFAULT_HIDE_ALL_MODELS,
   DEFAULT_SHOW_USAGE,
   HIDDEN_MODELS_FIELD,
+  HIDE_ALL_MODELS_FIELD,
   MODEL_ORDER_FIELD,
+  SHOWN_MODELS_FIELD,
   SHOW_USAGE_FIELD,
 } from '../src/settings.js'
 
@@ -29,6 +32,8 @@ describe('SettingsFields defaults', () => {
     expect(resolve(DANGER_PCT_FIELD, undefined)).toBe(DEFAULT_DANGER_PCT)
     expect(resolve(MODEL_ORDER_FIELD, undefined)).toEqual([])
     expect(resolve(HIDDEN_MODELS_FIELD, undefined)).toEqual([])
+    expect(resolve(SHOWN_MODELS_FIELD, undefined)).toEqual([])
+    expect(resolve(HIDE_ALL_MODELS_FIELD, undefined)).toBe(DEFAULT_HIDE_ALL_MODELS)
   })
 
   it('leaves the custom cap absent, so "follow the meter" stays expressible', () => {
@@ -100,7 +105,13 @@ describe('string list fields', () => {
   it('accepts id lists in order', () => {
     expect(resolve(MODEL_ORDER_FIELD, ['a', 'b'])).toEqual(['a', 'b'])
     expect(resolve(HIDDEN_MODELS_FIELD, ['x'])).toEqual(['x'])
+    expect(resolve(SHOWN_MODELS_FIELD, ['y'])).toEqual(['y'])
     expect(resolve(MODEL_ORDER_FIELD, [])).toEqual([])
+  })
+
+  it('refuses a non-boolean hide-all flag', () => {
+    expect(resolve(HIDE_ALL_MODELS_FIELD, true)).toBe(true)
+    expect(() => resolve(HIDE_ALL_MODELS_FIELD, 'yes')).toThrow(/expected boolean/u)
   })
 
   it('refuses a non-string entry rather than coercing it', () => {

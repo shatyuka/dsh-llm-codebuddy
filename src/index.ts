@@ -30,9 +30,11 @@ import { SettingsFields } from './settings-schema.js'
 import {
   DANGER_PCT_FIELD,
   HIDDEN_MODELS_FIELD,
+  HIDE_ALL_MODELS_FIELD,
   CUSTOM_LIMIT_FIELD,
   CUSTOM_LIMIT_UNIT_FIELD,
   MODEL_ORDER_FIELD,
+  SHOWN_MODELS_FIELD,
   SHOW_USAGE_FIELD,
 } from './settings.js'
 import type { CreditUnit } from './settings.js'
@@ -83,12 +85,16 @@ export {
   DANGER_PCT_MIN,
   DEFAULT_CREDIT_UNIT,
   DEFAULT_DANGER_PCT,
+  DEFAULT_HIDE_ALL_MODELS,
   DEFAULT_SHOW_USAGE,
   HIDDEN_MODELS_FIELD,
+  HIDE_ALL_MODELS_FIELD,
   MODEL_ORDER_FIELD,
+  SHOWN_MODELS_FIELD,
   SHOW_USAGE_FIELD,
   defaultHiddenModels,
   defaultModelOrder,
+  defaultShownModels,
   isCreditUnit,
 } from './settings.js'
 export type { CodeBuddySettings, CodeBuddySettingsField, CreditUnit } from './settings.js'
@@ -130,6 +136,8 @@ export const Config = z.object({
   [DANGER_PCT_FIELD]: SettingsFields[DANGER_PCT_FIELD].volatile(),
   [MODEL_ORDER_FIELD]: SettingsFields[MODEL_ORDER_FIELD].volatile(),
   [HIDDEN_MODELS_FIELD]: SettingsFields[HIDDEN_MODELS_FIELD].volatile(),
+  [HIDE_ALL_MODELS_FIELD]: SettingsFields[HIDE_ALL_MODELS_FIELD].volatile(),
+  [SHOWN_MODELS_FIELD]: SettingsFields[SHOWN_MODELS_FIELD].volatile(),
 })
 
 /** Untyped mirror of {@link Config}'s fields; see the field docs there. */
@@ -147,6 +155,8 @@ export interface Config {
   dangerPct?: number
   modelOrder?: string[]
   hiddenModels?: string[]
+  hideAllModels?: boolean
+  shownModels?: string[]
 }
 
 /**

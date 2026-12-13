@@ -384,10 +384,11 @@ describe('serializeRequest', () => {
     }), true, reader)
 
     expect(reader.readImageRequest).toHaveBeenCalledTimes(1)
-    const [, target] = reader.readImageRequest.mock.calls[0] as [unknown, { width: number, height: number, maxBytes: number }]
+    const [, target] = reader.readImageRequest.mock.calls[0] as [unknown, { width: number, height: number, maxImageBytes: number, imageTargetBytes: number }]
     expect(target.width * target.height).toBeLessThanOrEqual(640_000)
     expect(target.width).toBeLessThan(4000)
-    expect(target.maxBytes).toBe(1024 * 1024)
+    expect(target.maxImageBytes).toBe(1024 * 1024)
+    expect(target.imageTargetBytes).toBe(1024 * 1024)
     expect(body.messages[0]?.content).toBeTruthy()
   })
 

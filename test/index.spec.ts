@@ -42,6 +42,8 @@ describe('plugin identity', () => {
       dangerPct: 80,
       modelOrder: ['a'],
       hiddenModels: ['b'],
+      hideAllModels: true,
+      shownModels: ['c'],
     })).not.toThrow()
   })
 })

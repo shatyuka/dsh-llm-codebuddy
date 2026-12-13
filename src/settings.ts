@@ -27,6 +27,12 @@ export const MODEL_ORDER_FIELD = 'modelOrder'
 /** Field: provider model ids hidden from the selector menu. */
 export const HIDDEN_MODELS_FIELD = 'hiddenModels'
 
+/** Field: hide every provider model, including ones the catalog adds later. */
+export const HIDE_ALL_MODELS_FIELD = 'hideAllModels'
+
+/** Field: model ids shown despite {@link HIDE_ALL_MODELS_FIELD}. */
+export const SHOWN_MODELS_FIELD = 'shownModels'
+
 /** Default for {@link SHOW_USAGE_FIELD}: the indicator shows unless hidden. */
 export const DEFAULT_SHOW_USAGE = true
 
@@ -45,6 +51,14 @@ export function defaultModelOrder(): string[] {
 export function defaultHiddenModels(): string[] {
   return []
 }
+
+/** Default for {@link SHOWN_MODELS_FIELD}: no exception is kept. */
+export function defaultShownModels(): string[] {
+  return []
+}
+
+/** Default for {@link HIDE_ALL_MODELS_FIELD}: every model is shown. */
+export const DEFAULT_HIDE_ALL_MODELS = false
 
 /**
  * Smallest accepted {@link CUSTOM_LIMIT_FIELD}.
@@ -104,6 +118,10 @@ export interface CodeBuddySettings {
   modelOrder: string[]
   /** CodeBuddy provider model ids hidden from the selector's menu rows. */
   hiddenModels: string[]
+  /** Hide every provider model, including ones the catalog adds later. */
+  hideAllModels: boolean
+  /** Model ids kept visible while {@link hideAllModels} stands. */
+  shownModels: string[]
 }
 
 /** One top-level field of the durable section; the unit of a scope write. */

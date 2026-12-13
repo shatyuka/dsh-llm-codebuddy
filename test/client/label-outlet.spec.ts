@@ -5,7 +5,7 @@ import type { ModelLabelOwner } from '@deepseek-ai/dsh-client-ui-model-selection
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createElement as h } from 'react'
 import {
-  LABEL_SLOT, ModelLabelOutlet, ModelOptionsOutlet, OPTIONS_SLOT,
+  LABEL_SLOT, ModelChildOutlet, ModelLabelOutlet, OPTIONS_SLOT, PANE_SLOT,
   labelPropsOf, pickLabel, revisionSeat,
 } from '../../src/client/label-outlet.js'
 import type { LabelSlotFace } from '../../src/client/label-outlet.js'
@@ -179,25 +179,26 @@ describe('ModelLabelOutlet', () => {
   })
 })
 
-describe('ModelOptionsOutlet', () => {
-  it('anchors each contributor at the official slot seam', () => {
-    const row = () => h('em', null, 'team')
-    const html = renderToStaticMarkup(h(ModelOptionsOutlet, {
-      face: faceOf([entry({ component: row, options: { id: 'agent-team' } })]),
-      owner: {},
-      standard: {},
-    }))
-
-    expect(html).toContain(`data-slot="${OPTIONS_SLOT}"`)
-    expect(html).toContain('display:contents')
-    expect(html).toContain('<em>team</em>')
-  })
+describe('ModelChildOutlet', () => {
+  /** A face over a fixed ledger: no store ticks, one locale revision. */
+  function childFace(winners: readonly StoredEntry[], survivors = winners): LabelSlotFace {
+    return {
+      slots: {
+        subscribe: () => () => {},
+        version: () => 0,
+        winners: () => winners,
+        survivors: () => survivors,
+      },
+      locale: { subscribe: () => () => {}, revision: () => 0, bind: translate },
+    }
+  }
 
   it('renders every option cell, in explicit order', () => {
     const second = entry({ options: { id: 'b', order: 5 }, component: () => h('em', null, 'b') })
     const first = entry({ options: { id: 'a', order: 1 }, component: () => h('em', null, 'a') })
-    const html = renderToStaticMarkup(h(ModelOptionsOutlet, {
-      face: faceOf([second, first]),
+    const html = renderToStaticMarkup(h(ModelChildOutlet, {
+      face: childFace([second, first]),
+      slot: OPTIONS_SLOT,
       owner: {},
       standard: {},
     }))
@@ -205,19 +206,34 @@ describe('ModelOptionsOutlet', () => {
     expect(html.indexOf('<em>a</em>')).toBeLessThan(html.indexOf('<em>b</em>'))
   })
 
+  it('passes the owner share a contributor needs to open its pane', () => {
+    const row = ({ openPane }: { openPane?: unknown }) =>
+      h('em', null, typeof openPane === 'function' ? 'has-openPane' : 'missing')
+    const html = renderToStaticMarkup(h(ModelChildOutlet, {
+      face: childFace([entry({ options: { id: 'agent-team' }, component: row as never })]),
+      slot: OPTIONS_SLOT,
+      owner: { openPane: () => {} },
+      standard: {},
+    }))
+
+    expect(html).toContain('has-openPane')
+  })
+
   it('runs the entry inject face with the session id, as the official outlet does', () => {
     const seen: unknown[] = []
-    const row = (props: Record<string, unknown>) => h('em', null, String(props['selectTeamMode']))
-    const html = renderToStaticMarkup(h(ModelOptionsOutlet, {
-      face: faceOf([entry({
-        options: { id: 'agent-team' },
-        component: row as never,
+    const pane = (props: Record<string, unknown>) => h('em', null, String(props['selectTeamMode']))
+    const html = renderToStaticMarkup(h(ModelChildOutlet, {
+      face: childFace([entry({
+        options: { key: 'agent-team' },
+        component: pane as never,
         inject: ((sessionId: string) => {
           seen.push(sessionId)
           return { selectTeamMode: 'injected' }
         }) as never,
       })]),
-      owner: { locked: false },
+      slot: PANE_SLOT,
+      entryKey: 'agent-team',
+      owner: {},
       standard: { sessionId: 's1' },
     }))
 
@@ -225,21 +241,25 @@ describe('ModelOptionsOutlet', () => {
     expect(html).toContain('injected')
   })
 
-  it('passes the owner share a contributor needs', () => {
-    const row = ({ dismiss }: { dismiss?: unknown }) =>
-      h('em', null, typeof dismiss === 'function' ? 'has-dismiss' : 'missing')
-    const html = renderToStaticMarkup(h(ModelOptionsOutlet, {
-      face: faceOf([entry({ options: { id: 'agent-team' }, component: row as never })]),
-      owner: { locked: false, dismiss: () => {}, reportFailure: () => {} },
+  it('renders only the keyed pane that matches', () => {
+    const mine = entry({ options: { key: 'agent-team' }, component: () => h('em', null, 'mine') })
+    const other = entry({ options: { key: 'other' }, component: () => h('em', null, 'other') })
+    const html = renderToStaticMarkup(h(ModelChildOutlet, {
+      face: childFace([mine, other]),
+      slot: PANE_SLOT,
+      entryKey: 'agent-team',
+      owner: {},
       standard: {},
     }))
 
-    expect(html).toContain('has-dismiss')
+    expect(html).toContain('<em>mine</em>')
+    expect(html).not.toContain('<em>other</em>')
   })
 
   it('renders nothing when the cell is unoccupied', () => {
-    expect(renderToStaticMarkup(h(ModelOptionsOutlet, {
-      face: faceOf([]),
+    expect(renderToStaticMarkup(h(ModelChildOutlet, {
+      face: childFace([]),
+      slot: OPTIONS_SLOT,
       owner: {},
       standard: {},
     }))).toBe('')
