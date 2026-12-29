@@ -435,7 +435,8 @@ export function CodeBuddyModelSelect({
     if (intent === 'drill') {
       if (pane.kind === 'detail') {
         // A detail pane places its own initial focus (autoFocus commits before
-        // this effect); taking it back would undo the contributor's own choice.
+        // this effect); otherwise the surface keeps the menu's keys reachable.
+        if (menuRef.current?.contains(document.activeElement) !== true) (menuRef.current ?? triggerRef.current)?.focus()
         return
       }
       if (pane.kind === 'model' && showSearch && !mobile) {
@@ -445,7 +446,10 @@ export function CodeBuddyModelSelect({
       initialRow()?.focus()
       return
     }
-    const cell = itemRefs.current[intent.kind === 'effort' ? 1 : 0]
+    const cell = intent.kind === 'detail'
+      ? Array.from(menuRef.current?.querySelectorAll<HTMLButtonElement>('[data-model-menu-pane]') ?? [])
+        .find(button => button.dataset.modelMenuPane === intent.pane.key)
+      : itemRefs.current[intent.kind === 'effort' ? 1 : 0]
     if (cell !== undefined && cell !== null && !cell.disabled) cell.focus()
     else triggerRef.current?.focus()
   }, [open, pane, showSearch, mobile])
@@ -519,10 +523,18 @@ export function CodeBuddyModelSelect({
     },
   }
   const moveFocus = (offset: number): void => {
-    const items = itemRefs.current.filter((item): item is HTMLButtonElement => item !== null)
+    const items = Array.from(menuRef.current?.querySelectorAll<HTMLButtonElement>(
+      'button[role="menuitem"]:not([disabled]), button[role="menuitemradio"]:not([disabled]), button[role="switch"]:not([disabled])',
+    ) ?? [])
     if (items.length === 0) return
     const active = items.findIndex((item) => item === document.activeElement)
-    items[active === -1 ? offset > 0 ? 0 : items.length - 1 : (active + offset + items.length) % items.length]?.focus()
+    // Focus outside the rows (the trigger, which keeps it while the menu
+    // opens) enters at the end the step comes from: the first row forward,
+    // the last row backward.
+    const next = active === -1
+      ? (offset > 0 ? 0 : items.length - 1)
+      : (active + offset + items.length) % items.length
+    items[next]?.focus()
   }
   const onRootKeyDown = (event: React.KeyboardEvent): void => {
     if (event.nativeEvent.isComposing) return
@@ -534,6 +546,11 @@ export function CodeBuddyModelSelect({
       return
     }
     if (!open) return
+    if (pane.kind === 'detail' && event.key === 'Tab') {
+      event.preventDefault()
+      close(true)
+      return
+    }
     if (pane.kind === 'model' && showSearch && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
       event.preventDefault()
       if (!busy && visibleModels.length > 0) {
@@ -558,11 +575,14 @@ export function CodeBuddyModelSelect({
         return
       }
       const focused = document.activeElement
-      const rows = itemRefs.current.filter((item): item is HTMLButtonElement => item !== null)
-      if (focused instanceof HTMLButtonElement && rows.includes(focused)) {
+      const rows = Array.from(menuRef.current?.querySelectorAll<HTMLButtonElement>(
+        'button[role="menuitem"]:not([disabled]), button[role="menuitemradio"]:not([disabled]), button[role="switch"]:not([disabled])',
+      ) ?? [])
+      const row = rows.find(item => item === focused)
+      if (row !== undefined) {
         // Tab on a row settles like Enter.
         event.preventDefault()
-        focused.click()
+        row.click()
         return
       }
       if (focused !== triggerRef.current) return
@@ -659,7 +679,7 @@ export function CodeBuddyModelSelect({
     onMouseDown: (event: React.MouseEvent) => {
       const target = event.target as Partial<Element>
       if (target.closest?.('button') != null
-        || (menuRef.current?.contains(event.target as Node) === true
+        || (pane.kind !== 'detail' && menuRef.current?.contains(event.target as Node) === true
           && target.closest?.('a[href], input, select, textarea, [role="button"], [contenteditable], [tabindex]') === null)
       ) event.preventDefault()
     },
@@ -693,11 +713,13 @@ export function CodeBuddyModelSelect({
     ),
     open ? h(Portal, null, h(MenuSurface, {
       ref: menuRef,
+      ...({ 'data-model-menu': '' } as Record<string, string>),
+      tabIndex: pane.kind === 'detail' ? -1 : undefined,
       id: `${id}-menu`,
-      className: `cbms-menu${pane.kind === 'root' ? ' cbms-settingsMenu' : ''}`,
+      className: `cbms-menu${pane.kind === 'root' || pane.kind === 'detail' ? ' cbms-settingsMenu' : ''}`,
       style: anchorStyle,
-      role: pane.kind === 'model' ? 'group' : 'menu',
-      'aria-label': t('menu.aria'),
+      role: pane.kind === 'model' || pane.kind === 'detail' ? 'group' : 'menu',
+      'aria-label': pane.kind === 'detail' ? pane.pane.title : t('menu.aria'),
       'aria-busy': state.status === 'loading' || busy,
     },
       pane.kind === 'root' ? h(Fragment, null,

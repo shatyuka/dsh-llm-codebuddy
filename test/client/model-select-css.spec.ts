@@ -40,6 +40,20 @@ describe('model seat stylesheet', () => {
     expect(MODEL_SELECT_CSS).toContain('position-anchor:var(--cbms-anchor)')
   })
 
+  it('places the menu with position-area and five position-try fallbacks', () => {
+    expect(MODEL_SELECT_CSS).toContain('position-area:top span-left')
+    expect(MODEL_SELECT_CSS).toContain('position-try-fallbacks:flip-inline,flip-block,flip-block flip-inline,--cbms-model-tall,--cbms-model-viewport')
+    expect(MODEL_SELECT_CSS).toContain('@position-try --cbms-model-tall')
+    expect(MODEL_SELECT_CSS).toContain('@position-try --cbms-model-viewport')
+    expect(MODEL_SELECT_CSS).not.toContain('right:anchor(right)')
+  })
+
+  it('matches the official trigger geometry', () => {
+    expect(MODEL_SELECT_CSS).toContain('max-width:360px')
+    expect(MODEL_SELECT_CSS).toContain('border-radius:var(--dsw-radius-sm)')
+    expect(MODEL_SELECT_CSS).toContain('font-weight:400')
+  })
+
   it('only scrolls a groups container that is not hidden', () => {
     expect(MODEL_SELECT_CSS).toContain('.cbms-groups:not([hidden])')
     expect(MODEL_SELECT_CSS).not.toMatch(/\.cbms-groups\{min-height:0;overflow-y:auto\}/u)
