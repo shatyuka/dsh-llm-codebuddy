@@ -267,6 +267,23 @@ describe('ModelChildOutlet', () => {
       standard: {},
     }))).toBe('')
   })
+
+  it('forwards the seat standard props, including useProjection, to contributors', () => {
+    // The Team toggle reads `useProjection('agentTeam')` from its PropsRuntime
+    // standard share. The shadow seat must forward it, otherwise the toggle
+    // returns null and the menu loses the Agent Teams switch entirely.
+    const useProjection = (key: string) => (key === 'agentTeam' ? { enabled: true, tasks: [] } : undefined)
+    const row = (props: Record<string, unknown>) =>
+      h('em', null, typeof props['useProjection'] === 'function' ? 'has-projection' : 'missing')
+    const html = renderToStaticMarkup(h(ModelChildOutlet, {
+      face: childFace([entry({ options: { id: 'agent-team' }, component: row as never })]),
+      slot: OPTIONS_SLOT,
+      owner: {},
+      standard: { sessionId: 's1', useProjection },
+    }))
+
+    expect(html).toContain('has-projection')
+  })
 })
 
 describe('ModelTeamIconOutlet', () => {

@@ -223,12 +223,12 @@ export function CodeBuddyModelSelect({
   t,
   prefs,
   labelSlot,
-  useProjection,
   teamEnabled: teamEnabledProp,
   useMobile,
   useDocumentPortal,
-  // Session standard shares the label contributors expect (sessionId and the
-  // Session hooks), forwarded untouched to the shadowed label slot.
+  // Session standard shares the label contributors expect (sessionId, the
+  // Session hooks and useProjection), forwarded untouched to the shadowed
+  // child slots. The Team toggle reads useProjection('agentTeam') from here.
   ...standard
 }: {
   locked: boolean
@@ -236,7 +236,6 @@ export function CodeBuddyModelSelect({
   t: ModelSelectT
   prefs: CodeBuddyPrefs
   labelSlot: LabelSlotFace
-  useProjection?: <K extends 'agentTeam'>(key: K, selector?: (value: TeamProjection | undefined) => unknown) => unknown
   /** Explicit Team-mode override; otherwise read through `useProjection('agentTeam')`. */
   teamEnabled?: boolean
   useMobile: () => boolean
@@ -254,6 +253,9 @@ export function CodeBuddyModelSelect({
   // The official 0.4.0 seat reads the Agent Teams projection through the
   // Session standard hook and shows the Team icon while teamwork is enabled.
   // Tolerate environments where the hook is absent (older hosts/tests).
+  const useProjection = (standard as Record<string, unknown>)['useProjection'] as
+    | ((key: 'agentTeam', selector?: (value: TeamProjection | undefined) => unknown) => unknown)
+    | undefined
   const projectedTeam = typeof useProjection === 'function'
     ? useProjection('agentTeam', value => value?.enabled === true)
     : undefined
