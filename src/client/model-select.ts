@@ -30,9 +30,10 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
 import type { ModelLabelOwner, ModelSelectInjected } from '@deepseek-ai/dsh-client-ui-model-selection/client'
+import type { TeamProjection } from '@deepseek-ai/dsh-agent-team/client'
 import type { Translate, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { CODEBUDDY_PROVIDER } from '../constants.js'
-import { ModelChildOutlet, ModelLabelOutlet, OPTIONS_SLOT, PANE_SLOT } from './label-outlet.js'
+import { ModelChildOutlet, ModelLabelOutlet, ModelTeamIconOutlet, OPTIONS_SLOT, PANE_SLOT } from './label-outlet.js'
 import type { LabelSlotFace } from './label-outlet.js'
 import { badgesOf, creditsOf, rowRate } from './model-badges.js'
 import { isModelHidden, orderModelsById } from './model-order.js'
@@ -222,6 +223,8 @@ export function CodeBuddyModelSelect({
   t,
   prefs,
   labelSlot,
+  useProjection,
+  teamEnabled: teamEnabledProp,
   useMobile,
   useDocumentPortal,
   // Session standard shares the label contributors expect (sessionId and the
@@ -233,6 +236,9 @@ export function CodeBuddyModelSelect({
   t: ModelSelectT
   prefs: CodeBuddyPrefs
   labelSlot: LabelSlotFace
+  useProjection?: <K extends 'agentTeam'>(key: K, selector?: (value: TeamProjection | undefined) => unknown) => unknown
+  /** Explicit Team-mode override; otherwise read through `useProjection('agentTeam')`. */
+  teamEnabled?: boolean
   useMobile: () => boolean
   useDocumentPortal: () => ComponentType<{ children?: ReactNode }>
 } & ModelDirectoryFace): ReactElement | null {
@@ -245,6 +251,13 @@ export function CodeBuddyModelSelect({
   )
   const mobile = useMobile()
   const Portal = useDocumentPortal()
+  // The official 0.4.0 seat reads the Agent Teams projection through the
+  // Session standard hook and shows the Team icon while teamwork is enabled.
+  // Tolerate environments where the hook is absent (older hosts/tests).
+  const projectedTeam = typeof useProjection === 'function'
+    ? useProjection('agentTeam', value => value?.enabled === true)
+    : undefined
+  const teamEnabled = teamEnabledProp ?? projectedTeam === true
   const [open, setOpen] = useState(false)
   const [pane, setPane] = useState<Pane>(ROOT_PANE)
   const [query, setQuery] = useState('')
@@ -652,10 +665,28 @@ export function CodeBuddyModelSelect({
 
   const waiting = currentChoice === undefined && state.status === 'loading'
   const modelLabel = waiting ? t('trigger.loading') : currentChoice?.model.name ?? t('trigger.fallback')
-  const triggerAria = waiting ? t('trigger.loading')
-    : currentChoice === undefined ? t('trigger.selectAria')
-      : effortLabel === undefined ? t('trigger.aria', { model: modelLabel })
-        : t('trigger.ariaEffort', { model: modelLabel, effort: effortLabel })
+  const showTeam = teamEnabled && !waiting
+  const modelsIcon = h(IconDataOutlineRegular, { size: 16 })
+  const teamIcon = (size: number): ReactElement => h(ModelTeamIconOutlet, {
+    face: labelSlot,
+    owner: { size },
+    standard: standard as unknown as Record<string, unknown>,
+    fallback: size === 16 ? modelsIcon : null,
+  })
+  const triggerLabel = effortLabel === undefined ? modelLabel : `${modelLabel} · ${effortLabel}`
+  let teamDescription: string | undefined
+  try {
+    teamDescription = showTeam ? t('trigger.team') : undefined
+  } catch {
+    // A host locale without the 0.4 Team key still renders the normal caption.
+    teamDescription = undefined
+  }
+  const triggerDescription = teamDescription === undefined ? triggerLabel : `${triggerLabel} · ${teamDescription}`
+  let triggerAria: string
+  if (waiting) triggerAria = t('trigger.loading')
+  else if (currentChoice === undefined) triggerAria = showTeam ? triggerDescription : t('trigger.selectAria')
+  else if (showTeam || effortLabel === undefined) triggerAria = t('trigger.aria', { model: triggerDescription })
+  else triggerAria = t('trigger.ariaEffort', { model: modelLabel, effort: effortLabel })
 
   let itemIndex = 0
   const itemRef = () => {
@@ -687,13 +718,13 @@ export function CodeBuddyModelSelect({
     h('button', {
       ref: triggerRef,
       type: 'button',
-      className: 'cbms-trigger',
+      className: `cbms-trigger${showTeam ? ' cbms-teamMode' : ''}`,
       style: anchorStyle,
       'aria-label': triggerAria,
       'aria-haspopup': 'menu',
       'aria-expanded': open,
       'aria-controls': open ? `${id}-menu` : undefined,
-      title: `${modelLabel}${effortLabel === undefined ? '' : ` · ${effortLabel}`}`,
+      title: triggerDescription,
       'aria-busy': busy,
       'data-selection-focus': selectionFocus ? '' : undefined,
       onBlur: () => { setSelectionFocus(false) },
@@ -703,11 +734,12 @@ export function CodeBuddyModelSelect({
       // The icon slot and the label/effort pair respond to the composer's
       // compact-mode CSS variables, so the seat folds to icon-only with the
       // rest of the composer controls.
-      h(IconDataOutlineRegular, { className: 'cbms-triggerIcon', size: 16 }),
+      h('span', { className: 'cbms-triggerIcon' }, showTeam ? teamIcon(16) : modelsIcon),
       h('span', { className: 'cbms-triggerLabel' },
         currentChoice === undefined
           ? modelLabel
           : renderLabel(currentChoice.group.provider, currentChoice.model, 'trigger', true)),
+      showTeam ? h('span', { className: 'cbms-teamIcon' }, teamIcon(14)) : null,
       effortLabel !== undefined ? h('span', { className: 'cbms-triggerEffort' }, effortLabel) : null,
       h(IconChevronDownOutlineRegular, { className: `cbms-chevron${open ? ' cbms-chevronOpen' : ''}` }),
     ),

@@ -18,6 +18,9 @@ export const MODEL_SELECT_CSS = `
 .cbms-triggerEffort{text-overflow:ellipsis;white-space:nowrap;min-width:0;color:var(--dsw-alias-label-caption);flex-shrink:1000;overflow:hidden}
 .cbms-triggerIcon{display:var(--dsh-composer-model-icon-display,none);flex:none;line-height:0}
 .cbms-triggerLabel,.cbms-triggerEffort{display:var(--dsh-composer-model-text-display,block)}
+.cbms-teamMode{display:grid;grid-auto-flow:column}
+.cbms-teamIcon{display:var(--dsh-composer-model-text-display,contents)}
+.cbms-teamMode:not(:disabled) :is(.cbms-teamIcon,.cbms-triggerEffort,.cbms-triggerIcon,.cbms-chevron){color:var(--dsw-alias-button-info-fill)}
 .cbms-chevron{color:var(--dsw-alias-label-caption);flex:none;transition:transform .12s}
 .cbms-chevronOpen{transform:rotate(180deg)}
 .cbms-menu{z-index:1100;--dsw-elevation-stroke-color:var(--dsw-alias-border-l1);box-sizing:border-box;position:fixed;position-anchor:var(--cbms-anchor);position-area:top span-left;margin:max(12px,var(--dsh-frame-overlay-top,12px)) 0 8px 12px;align-self:safe end;justify-self:safe end;position-try-fallbacks:flip-inline,flip-block,flip-block flip-inline,--cbms-model-tall,--cbms-model-viewport;width:fit-content;height:fit-content;min-width:min(300px,100vw - 24px);max-width:min(460px,100vw - 24px,calc(100% - 12px));max-height:min(360px,100dvh - 96px);box-shadow:var(--dsw-elevation-prominent);color:var(--dsw-alias-label-primary);--dsh-scrollbar-thumb:var(--dsw-alias-scrollbar-bg-l2);--dsh-scrollbar-thumb-hover:var(--dsw-alias-scrollbar-hover-l2);border:0;border-radius:16px;flex-direction:column;padding:4px;display:flex;overflow:hidden}

@@ -1,7 +1,7 @@
 /**
  * Render the shadowed composer seat's child slots.
  *
- * `conversation.input.model.label`, `.options`, and `.pane` are declared
+ * `conversation.input.model.label`, `.teamIcon`, `.options`, and `.pane` are declared
  * exclusively by the official seat's `children` table. A seat that shadows
  * `conversation.input.model` cannot declare the same children — the slot core
  * rejects the second declaration — but the official declarations and their
@@ -23,7 +23,7 @@
  *   contributor resets the boundary instead of reusing it;
  * - **crash containment** — a crashing contributor retires and the next
  *   survivor renders, as a shadowing outlet does;
- * - **cell projection** — `label` is a single inline cell, `options` a list
+ * - **cell projection** — `label` and `teamIcon` are single inline cells, `options` is a list
  *   (one row per `id`, ordered by explicit `order`), `pane` keyed (the winner
  *   whose `key` matches the requested one);
  * - **entry `inject`** — `ModelChildOutlet` runs each contributor's own
@@ -54,6 +54,9 @@ import type { ModelLabelOwner } from '@deepseek-ai/dsh-client-ui-model-selection
 /** The single cell this module renders; also the anchor's `data-slot` value. */
 export const LABEL_SLOT = 'conversation.input.model.label'
 
+/** The single inline Team indicator cell in the trigger. */
+export const TEAM_ICON_SLOT = 'conversation.input.model.teamIcon'
+
 /** The root menu's appended option rows, rendered by {@link ModelChildOutlet}. */
 export const OPTIONS_SLOT = 'conversation.input.model.options'
 
@@ -61,7 +64,7 @@ export const OPTIONS_SLOT = 'conversation.input.model.options'
 export const PANE_SLOT = 'conversation.input.model.pane'
 
 /** The shadowed child cells this module renders. */
-export type ChildSlotKey = typeof LABEL_SLOT | typeof OPTIONS_SLOT | typeof PANE_SLOT
+export type ChildSlotKey = typeof LABEL_SLOT | typeof TEAM_ICON_SLOT | typeof OPTIONS_SLOT | typeof PANE_SLOT
 
 /** Public reads the shadow seat needs to render its undeclarable child slots. */
 export interface LabelSlotFace {
@@ -307,7 +310,64 @@ export function ModelLabelOutlet({ face, owner, standard, fallback }: {
   return h('span', {
     'data-provider-id': owner.provider.id,
     'data-model-id': owner.model.id,
-  }, h('span', { 'data-slot': LABEL_SLOT, style: DISPLAY_CONTENTS }, content))
+  }, h('span', {
+    'data-plugin': winner?.module ?? '',
+    'data-slot': LABEL_SLOT,
+    style: DISPLAY_CONTENTS,
+  }, content))
+}
+
+/**
+ * Render the shadowed single inline `teamIcon` cell.
+ *
+ * The official seat declares the cell and renders it through `renderSlot`,
+ * which a shadowing seat never receives. This reaches the same contributor
+ * over the public registry surface and runs its own `inject` face, so the
+ * agent-team icon keeps appearing beside the effort caption and in the
+ * compact trigger.
+ *
+ * @param props.face - registry and locale reads for the child cell.
+ * @param props.owner - the icon size the trigger reserves.
+ * @param props.standard - the seat's session standard props.
+ * @param props.fallback - content used when no contributor renders.
+ * @returns the anchored identity wrapper around the contributor or fallback.
+ */
+export function ModelTeamIconOutlet({ face, owner, standard, fallback }: {
+  face: LabelSlotFace
+  owner: { size: number }
+  standard: Readonly<Record<string, unknown>>
+  fallback?: ReactNode
+}): ReactElement {
+  const { winners, survivors, revision, rerender } = useCell(face, TEAM_ICON_SLOT)
+  const winner = pickLabel(winners[0], survivors)
+  const sessionId = typeof standard['sessionId'] === 'string' ? standard['sessionId'] : ''
+  const content = winner === undefined
+    ? fallback
+    : h(
+      LabelBoundary,
+      {
+        key: entryKeyOf(winner),
+        slot: TEAM_ICON_SLOT,
+        onCrash: () => {
+          retired.add(winner)
+          rerender()
+        },
+      },
+      h(
+        winner.component as ComponentType<Record<string, unknown>>,
+        {
+          ...standard,
+          ...injectedOf(winner, sessionId),
+          ...owner,
+          ...winner.locale === undefined ? {} : { t: revisionSeat(face.locale.bind(winner.locale), revision) },
+        },
+      ),
+    )
+  return h('span', {
+    'data-plugin': winner?.module ?? '',
+    'data-slot': TEAM_ICON_SLOT,
+    style: DISPLAY_CONTENTS,
+  }, content)
 }
 
 /**
@@ -370,6 +430,7 @@ export function ModelChildOutlet({ face, slot, entryKey, owner, standard }: {
   if (rendered.length === 0) return null
   return h(Fragment, null, ...rendered.map((entry) => h('span', {
     key: entryKeyOf(entry),
+    'data-plugin': entry.module ?? '',
     'data-slot': slot,
     style: DISPLAY_CONTENTS,
   },

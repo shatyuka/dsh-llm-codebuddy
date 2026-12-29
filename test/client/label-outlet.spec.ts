@@ -5,7 +5,7 @@ import type { ModelLabelOwner } from '@deepseek-ai/dsh-client-ui-model-selection
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createElement as h } from 'react'
 import {
-  LABEL_SLOT, ModelChildOutlet, ModelLabelOutlet, OPTIONS_SLOT, PANE_SLOT,
+  LABEL_SLOT, ModelChildOutlet, ModelLabelOutlet, ModelTeamIconOutlet, OPTIONS_SLOT, PANE_SLOT, TEAM_ICON_SLOT,
   labelPropsOf, pickLabel, revisionSeat,
 } from '../../src/client/label-outlet.js'
 import type { LabelSlotFace } from '../../src/client/label-outlet.js'
@@ -154,7 +154,10 @@ describe('ModelLabelOutlet', () => {
     register({
       name: 'conversation.input.model',
       priority: 0,
-      children: { [LABEL_SLOT]: { kind: 'single', scope: 'session', inline: true } },
+      children: {
+        [LABEL_SLOT]: { kind: 'single', scope: 'session', inline: true },
+        [TEAM_ICON_SLOT]: { kind: 'single', scope: 'session', inline: true },
+      },
     })
     register({ name: 'conversation.input.model', priority: -1 })
     // Lower priority than the default 0, so it is the cell's winner.
@@ -263,6 +266,61 @@ describe('ModelChildOutlet', () => {
       owner: {},
       standard: {},
     }))).toBe('')
+  })
+})
+
+describe('ModelTeamIconOutlet', () => {
+  const TeamIcon = ({ size, module }: Record<string, unknown>) =>
+    h('svg', { 'data-size': String(size), 'data-module': String(module) })
+
+  function iconFace(winners: readonly StoredEntry[]): LabelSlotFace {
+    return {
+      slots: {
+        subscribe: () => () => {},
+        version: () => 0,
+        winners: () => winners,
+        survivors: () => winners,
+      },
+      locale: { subscribe: () => () => {}, revision: () => 0, bind: translate },
+    }
+  }
+
+  it('renders the winning contributor with its owner size and module anchor', () => {
+    const html = renderToStaticMarkup(h(ModelTeamIconOutlet, {
+      face: iconFace([entry({ module: '@deepseek-ai/dsh-client-ui-agent-team', component: TeamIcon })]),
+      owner: { size: 16 },
+      standard: {},
+      fallback: 'models-icon',
+    }))
+
+    expect(html).toContain(`data-slot="${TEAM_ICON_SLOT}"`)
+    expect(html).toContain('data-plugin="@deepseek-ai/dsh-client-ui-agent-team"')
+    expect(html).toContain('data-size="16"')
+    expect(html).not.toContain('models-icon')
+  })
+
+  it('falls back to the owner content when no contributor renders', () => {
+    const html = renderToStaticMarkup(h(ModelTeamIconOutlet, {
+      face: iconFace([]),
+      owner: { size: 16 },
+      standard: {},
+      fallback: 'models-icon',
+    }))
+
+    expect(html).toContain('data-slot="conversation.input.model.teamIcon"')
+    expect(html).toContain('models-icon')
+  })
+
+  it('runs the contributor inject face with the session id', () => {
+    const seen: string[] = []
+    const html = renderToStaticMarkup(h(ModelTeamIconOutlet, {
+      face: iconFace([entry({ component: TeamIcon, inject: ((id: string) => { seen.push(id); return {} }) as never })]),
+      owner: { size: 14 },
+      standard: { sessionId: 's1' },
+    }))
+
+    expect(seen).toEqual(['s1'])
+    expect(html).toContain('data-size="14"')
   })
 })
 

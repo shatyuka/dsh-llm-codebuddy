@@ -9,6 +9,7 @@ import type { SubagentAddressLike } from '../../src/client/model-seat.js'
  */
 const OFFICIAL_CHILDREN = {
   'conversation.input.model.label': { kind: 'single', scope: 'session', inline: true },
+  'conversation.input.model.teamIcon': { kind: 'single', scope: 'session', inline: true },
   'conversation.input.model.options': { kind: 'list', scope: 'session' },
   'conversation.input.model.pane': { kind: 'keyed', scope: 'session' },
 }

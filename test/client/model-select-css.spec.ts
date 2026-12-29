@@ -54,6 +54,12 @@ describe('model seat stylesheet', () => {
     expect(MODEL_SELECT_CSS).toContain('font-weight:400')
   })
 
+  it('renders the Team mode as a grid with the info-color glyph and caption', () => {
+    expect(MODEL_SELECT_CSS).toContain('.cbms-teamMode{display:grid;grid-auto-flow:column}')
+    expect(MODEL_SELECT_CSS).toContain('.cbms-teamIcon{display:var(--dsh-composer-model-text-display,contents)}')
+    expect(MODEL_SELECT_CSS).toContain('color:var(--dsw-alias-button-info-fill)')
+  })
+
   it('only scrolls a groups container that is not hidden', () => {
     expect(MODEL_SELECT_CSS).toContain('.cbms-groups:not([hidden])')
     expect(MODEL_SELECT_CSS).not.toMatch(/\.cbms-groups\{min-height:0;overflow-y:auto\}/u)
