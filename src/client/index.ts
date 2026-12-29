@@ -1305,7 +1305,7 @@ export const inject = [
   'modelDirectories',
   'sessions',
   'remote',
-  'remote.session',
+  'remote:session',
 ] as const
 
 /**
@@ -1426,7 +1426,7 @@ export function apply(ctx: Context): void {
   // `conversation.input.model` at a lower priority value. Selection state stays
   // shared: the injected face resolves the SAME per-session ModelDirectory the
   // official seat and the /model popup read, so picking here updates both.
-  ctx.inject(['slots', 'modelDirectories', 'sessions', 'remote', 'remote.session', 'uiResponsive'], (scope) => {
+  ctx.inject(['slots', 'modelDirectories', 'sessions', 'remote', 'remote:session', 'uiResponsive'], (scope) => {
     const models = scope.modelDirectories
     const sessions = scope.sessions
     const enrichedRpc = {
